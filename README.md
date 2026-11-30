@@ -14,8 +14,8 @@ Built to mirror the full working stack of an AI engineer: *data → vision → s
 
 | Status | Steps |
 |---|---|
-| **Done** | — |
-| **In progress** | 0 (environment), 1 (user research) |
+| **Done** | 0 (environment) |
+| **In progress** | 1 (user research) |
 | **Not started** | 2–15 |
 
 **Findings so far:** none yet. This section will hold real results only, the same standard as [eqd-risk-engine](https://github.com/nikhilp0799/eqd-risk-engine): honest numbers, wrong first guesses kept on the record next to their corrections.
@@ -212,7 +212,7 @@ Everything is configuration-driven so that moving to a cloud provider later is a
 
 ## Step 0 — Environment setup
 
-**Status: in progress.**
+**Status: done (2026-11-29).**
 
 - `uv` for environments, `ruff`, `mypy`, `pytest`, `hypothesis`, `pre-commit`.
 - CI (GitHub Actions) green from the first commit.
@@ -220,6 +220,8 @@ Everything is configuration-driven so that moving to a cloud provider later is a
 - `noticewise --help` prints.
 
 **Acceptance:** `make test` passes, CI runs, CLI scaffold works.
+
+**Result:** `make check` (ruff lint + format check, `mypy --strict`, pytest with an 80% coverage gate) passes locally and in CI on Python 3.11 and 3.12: 97 tests, 99.22% line+branch coverage. The CLI has `version`, `config show` and `doctor`. `configs/base.yaml` is validated by frozen pydantic models that reject unknown keys. Logs go through a PII-redacting formatter. Its known gaps (7-digit local phone numbers, IDs under 9 digits) are recorded in [docs/decisions/0001-tooling.md](docs/decisions/0001-tooling.md).
 
 ---
 
