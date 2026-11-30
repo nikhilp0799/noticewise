@@ -1,0 +1,43 @@
+# ---- Data: never commit notices, photos, audio or rules files.
+# Keep only the folder skeleton (.gitkeep). Anchored with "/" so src/noticewise/data/ is not hit.
+/data/**
+!/data/**/
+!/data/**/.gitkeep
+
+# ---- Model weights, checkpoints, run outputs
+/models/
+/logs/
+/mlruns/
+*.safetensors
+*.gguf
+*.ckpt
+*.pt
+*.bin
+
+# ---- Secrets
+.env
+.env.*
+!.env.example
+
+# ---- Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+.venv/
+
+# ---- Tool caches and reports
+.mypy_cache/
+.ruff_cache/
+.pytest_cache/
+.hypothesis/
+.coverage
+.coverage.*
+htmlcov/
+coverage.xml
+
+# ---- Editors / OS
+.DS_Store
+.idea/
+.vscode/

@@ -1,0 +1,90 @@
+"""Tests for the noticewise CLI."""
+
+from __future__ import annotations
+
+import json
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+from typer.testing import CliRunner
+
+from noticewise import __version__
+from noticewise.cli import app
+from noticewise.config import CONFIG_ENV_VAR
+
+runner = CliRunner()
+
+
+def test_help_lists_commands() -> None:
+    result = runner.invoke(app, ["--help"])
+    assert result.exit_code == 0
+    for command in ("version", "config", "doctor"):
+        assert command in result.output
+
+
+def test_no_args_shows_help() -> None:
+    result = runner.invoke(app, [])
+    assert "Usage" in result.output
+
+
+def test_version() -> None:
+    result = runner.invoke(app, ["version"])
+    assert result.exit_code == 0
+    assert result.output.strip() == f"noticewise {__version__}"
+
+
+def test_config_show_prints_validated_json(
+    fake_project: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.chdir(fake_project)
+    result = runner.invoke(app, ["config", "show"])
+    assert result.exit_code == 0, result.output
+    data = json.loads(result.output)
+    assert data["languages"] == ["en", "es"]
+    assert data["paths"]["data"] == str((fake_project / "data").resolve())
+    assert data["privacy"] == {"retain_raw_inputs": False, "allow_remote_inference": False}
+
+
+def test_config_show_explicit_and_env(fake_project: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.chdir(fake_project)
+    other = fake_project / "other.yaml"
+    other.write_text(
+        (fake_project / "configs" / "base.yaml")
+        .read_text(encoding="utf-8")
+        .replace("project: noticewise", "project: other"),
+        encoding="utf-8",
+    )
+    result = runner.invoke(app, ["config", "show", "--config", str(other)])
+    assert json.loads(result.output)["project"] == "other"
+
+    monkeypatch.setenv(CONFIG_ENV_VAR, str(other))
+    result = runner.invoke(app, ["config", "show"])
+    assert json.loads(result.output)["project"] == "other"
+
+
+def test_config_show_invalid_exits_nonzero(fake_project: Path) -> None:
+    bad = fake_project / "bad.yaml"
+    bad.write_text("project: noticewise\nunknown: 1\n", encoding="utf-8")
+    result = runner.invoke(app, ["config", "show", "-c", str(bad)])
+    assert result.exit_code == 1
+    assert "error:" in result.output
+    assert "unknown" in result.output
+
+
+def test_doctor_reports_every_check() -> None:
+    result = runner.invoke(app, ["doctor"])
+    assert result.exit_code == 0, result.output
+    for name in ("python", "os / arch", "apple silicon", "nvidia-smi", "ffmpeg", "docker"):
+        assert name in result.output
+
+
+def test_python_dash_m_entrypoint() -> None:
+    result = subprocess.run(
+        [sys.executable, "-m", "noticewise", "version"],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    assert result.stdout.strip() == f"noticewise {__version__}"
