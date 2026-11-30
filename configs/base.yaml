@@ -1,0 +1,22 @@
+# Base configuration. Validated by noticewise.config.AppConfig: unknown keys are errors.
+# Override the file with --config or $NOTICEWISE_CONFIG.
+
+project: noticewise
+
+# ISO 639-1 codes. Step 1 (user research) picks the first two languages; start with English.
+languages:
+  - en
+
+# Relative paths are resolved against the project root.
+paths:
+  data: data
+  models: models
+  logs: logs
+
+logging:
+  level: INFO
+  redact_pii: true
+
+privacy:
+  retain_raw_inputs: false
+  allow_remote_inference: false
