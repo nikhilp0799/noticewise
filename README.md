@@ -1,1 +1,540 @@
 # noticewise
+
+**A voice-first, multilingual assistant that helps people understand official letters and act on them before the deadline — built on small vision, speech and language models, tool-calling agents, and reinforcement learning.**
+
+A person photographs a letter (a benefits renewal notice, a request for documents, a medical bill), asks in their own language *"What is this? What do I need to do?"*, and gets a spoken, plain-language answer: what the letter says, the deadline, what to send, a reminder, a checklist, a draft response — and a hand-off to a human navigator when the case is beyond it. Every date, amount and case number it states must point back to the place in the photo it came from, or it is not said.
+
+Built to mirror the full working stack of an AI engineer: *data → vision → speech → retrieval → agents → evals → serving → quantization → training → scaling → product.*
+
+---
+
+## Current build status (updated 2026-11-29)
+
+**This README doubles as the build plan.** It explains *why* each step matters and what "done" looks like. Each step section is tagged with its real status, and every result reported here will be a measured number from a real run — including the ones that come out badly.
+
+| Status | Steps |
+|---|---|
+| **Done** | — |
+| **In progress** | 0 (environment), 1 (user research) |
+| **Not started** | 2–15 |
+
+**Findings so far:** none yet. This section will hold real results only, the same standard as [eqd-risk-engine](https://github.com/nikhilp0799/eqd-risk-engine): honest numbers, wrong first guesses kept on the record next to their corrections.
+
+---
+
+## Table of contents
+
+- [The problem](#the-problem)
+- [What it does](#what-it-does)
+- [Design principles](#design-principles)
+- [AI-engineering coverage map](#ai-engineering-coverage-map)
+- [Architecture](#architecture)
+- [Repository layout](#repository-layout)
+- [Compute plan (no paid cloud yet)](#compute-plan-no-paid-cloud-yet)
+- [Step 0 — Environment setup](#step-0--environment-setup)
+- [Step 1 — User research](#step-1--user-research)
+- [Step 2 — Notice dataset and ground truth](#step-2--notice-dataset-and-ground-truth)
+- [Step 3 — Document vision](#step-3--document-vision)
+- [Step 4 — Speech in and out](#step-4--speech-in-and-out)
+- [Step 5 — Retrieval over program rules](#step-5--retrieval-over-program-rules)
+- [Step 6 — Agents and tool calling](#step-6--agents-and-tool-calling)
+- [Step 7 — Verifier, safety and privacy](#step-7--verifier-safety-and-privacy)
+- [Step 8 — Evaluation harness](#step-8--evaluation-harness)
+- [Step 9 — Serving and inference](#step-9--serving-and-inference)
+- [Step 10 — Quantization](#step-10--quantization)
+- [Step 11 — Training: SFT, GRPO, multi-turn RL](#step-11--training-sft-grpo-multi-turn-rl)
+- [Step 12 — Scaling and observability](#step-12--scaling-and-observability)
+- [Step 13 — The app and the pilot](#step-13--the-app-and-the-pilot)
+- [Step 14 — Documentation: model card, data card, incidents](#step-14--documentation-model-card-data-card-incidents)
+- [Step 15 — Engineering polish](#step-15--engineering-polish)
+- [Timeline](#timeline)
+- [Acceptance criteria](#acceptance-criteria)
+- [Interview preparation](#interview-preparation)
+- [References](#references)
+
+---
+
+## The problem
+
+People lose benefits they still qualify for because of paperwork, not eligibility.
+
+During the Medicaid "unwinding" (2023–2024), when states re-checked eligibility after the pandemic-era continuous enrollment ended, over 25 million people were disenrolled, and **69% of them were terminated for paperwork or procedural reasons** rather than being found ineligible ([KFF](https://www.kff.org/medicaid/issue-brief/an-examination-of-medicaid-renewal-outcomes-and-enrollment-changes-at-the-end-of-the-unwinding)). Many of them were likely still eligible ([KFF](https://www.kff.org/policy-watch/understanding-medicaid-procedural-disenrollment-rates/)). In a KFF survey, 23% of adults who said they were disenrolled were uninsured, and nearly 1 in 3 found out they had lost coverage only when they went to a doctor or pharmacy ([KFF Health News](https://kffhealthnews.org/republish/health-care-costs/quarter-medicaid-disenrolled-uninsured-kff-survey/)).
+
+The root cause is not a missing website. It is a dense official letter, a short deadline, and a request for specific documents, landing on someone who is elderly, has limited English, limited literacy, a vision impairment, or simply no time. The same failure repeats across food assistance, housing notices and medical bills.
+
+**Who this is for:** the person holding the letter, and the benefits navigators, community health workers and legal-aid staff who help them and do not have enough hours.
+
+**What this is not:** legal advice, an eligibility decision, or a replacement for a caseworker. It reads, explains, reminds, prepares — and hands off.
+
+---
+
+## What it does
+
+1. **Reads** a phone photo of a letter (folded, skewed, shadowed, multi-page) and extracts what matters: deadline, case number, amounts, requested documents, program, office contact — each with the image region it came from.
+2. **Explains** it out loud, in plain language, in the user's language.
+3. **Plans**: a calendar reminder for the deadline, a checklist of what to send, and a draft response or pre-filled form. Nothing is ever submitted on the user's behalf.
+4. **Checks supporting documents**: "is this pay stub what they asked for?"
+5. **Escalates**: builds a consent-based summary packet for a human navigator when the case is out of its depth, ambiguous, or high-risk.
+6. **Refuses to guess**: if a field cannot be read, it says so and asks for a better photo instead of inventing a value.
+
+---
+
+## Design principles
+
+- **Small models, for a real reason.** These letters carry Social Security numbers, income and health details. Small models run locally or on hardware we control, so nothing is sent to an outside AI service. Cost and latency are the second reason, not the first.
+- **Every number has a source.** No date, amount or case number reaches the user unless the verifier can tie it to a region of the photo.
+- **The worst error is a confidently wrong deadline.** It is the headline metric, and the target is zero.
+- **People stay in control.** The assistant recommends and prepares; people decide and send.
+- **Measured, not assumed.** Every design choice in this README is tested against an alternative and reported with numbers, including choices that turn out wrong.
+- **Built with the people who do this work.** Scope comes from navigators and legal-aid staff, not from guesses (Step 1).
+
+---
+
+## AI-engineering coverage map
+
+| Skill | Where it lives | Artifact that proves it |
+|---|---|---|
+| Data engineering, synthetic data, versioning | Step 2 | Versioned benchmark with real photographic noise, data card |
+| Computer vision for documents | Step 3 | OCR-vs-VLM comparison, field accuracy by condition |
+| Speech recognition and synthesis | Step 4 | Cascade vs end-to-end study, WER by language and noise |
+| Retrieval-augmented generation | Step 5 | Hybrid search + reranker, recall@k report |
+| Multi-agent systems, tool calling, MCP | Step 6 | Agent loop, MCP tool server, trajectory traces |
+| Grounding, guardrails, prompt-injection defence | Step 7 | Verifier, injection test suite, privacy controls |
+| Evaluation harness engineering | Step 8 | One-command eval, CI regression gate, calibrated judge |
+| LLM serving and inference | Step 9 | vLLM vs llama.cpp/MLX throughput and latency curves |
+| Quantization | Step 10 | Accuracy-vs-cost table on this task's own eval |
+| Fine-tuning and RL (SFT, LoRA, GRPO, multi-turn RL) | Step 11 | Base vs SFT vs GRPO vs teacher, reward-hacking write-up |
+| Backend scaling, queues, Kubernetes | Step 12 | Load test before/after, autoscaling on queue depth |
+| Observability | Step 12 | OpenTelemetry traces, Prometheus/Grafana dashboards, LLM traces |
+| Product and user research | Steps 1, 13 | Interview notes, PWA, navigator pilot results |
+| Responsible AI documentation | Step 14 | Model card, data card, incident reports |
+| Strong Python, testing, CI | Everywhere | Typed, tested, `ruff`/`mypy` clean, reproducible |
+
+---
+
+## Architecture
+
+```
+            ┌─────────────────────────── USER (phone, PWA) ───────────────────────────┐
+            │        camera: photo of letter / documents        mic: question          │
+            └───────────────┬───────────────────────────────────────┬─────────────────┘
+                            ▼                                       ▼
+                 ┌────────────────────┐                 ┌────────────────────────┐
+                 │  API GATEWAY       │◄───────────────►│  SPEECH                │
+                 │  FastAPI · auth ·  │                 │  VAD → ASR → (text)    │
+                 │  rate limits       │                 │  TTS ← (text)          │
+                 └─────────┬──────────┘                 └────────────────────────┘
+                           ▼
+                 ┌────────────────────┐   job queue (Redis), separate worker pools
+                 │  ORCHESTRATOR      │   per model: speech · vision · language
+                 │  agent loop ·      │
+                 │  state · retries   │
+                 └─────────┬──────────┘
+          ┌────────────────┼─────────────────┬──────────────────┬──────────────────┐
+          ▼                ▼                 ▼                  ▼                  ▼
+ ┌────────────────┐ ┌──────────────┐ ┌───────────────┐ ┌────────────────┐ ┌───────────────┐
+ │ DOCUMENT       │ │ RULES        │ │ ACTION        │ │ VERIFIER       │ │ ESCALATION    │
+ │ READER         │ │ retrieval    │ │ PLANNER       │ │ every number   │ │ navigator     │
+ │ preprocess →   │ │ over program │ │ reminders ·   │ │ ↔ image region │ │ summary       │
+ │ VLM extraction │ │ handbooks    │ │ checklists ·  │ │ · injection    │ │ packet (with  │
+ │ + evidence box │ │ (pgvector +  │ │ draft forms   │ │   checks       │ │ consent)      │
+ └────────────────┘ │  BM25)       │ └───────────────┘ └────────────────┘ └───────────────┘
+                    └──────────────┘        tools exposed over MCP
+                           │
+                           ▼
+   ┌──────────────────────────────────────────────────────────────────────────────────┐
+   │  SERVING     vLLM (NVIDIA)  ·  llama.cpp / MLX (Apple Silicon)  ·  quantized     │
+   │  EVALS       golden sets · trajectory scoring · CI gate                          │
+   │  TRAINING    SFT → GRPO (reader) → multi-turn RL (orchestrator)                   │
+   │  OBSERVE     OpenTelemetry · Prometheus · Grafana · LLM traces                    │
+   └──────────────────────────────────────────────────────────────────────────────────┘
+```
+
+---
+
+## Repository layout
+
+```
+noticewise/
+├── README.md
+├── pyproject.toml
+├── Makefile
+├── .github/workflows/ci.yml
+├── configs/                       # pydantic-validated YAML: models, agents, evals, serving
+├── data/
+│   ├── templates/                 # public notice templates (source + licence recorded)
+│   ├── synthetic/                 # generated notices + exact ground truth
+│   ├── photos/                    # real phone photos of printed notices
+│   ├── audio/                     # recorded questions, by language
+│   └── rules/                     # official program handbooks for retrieval
+├── src/noticewise/
+│   ├── data/                      # generator, augmentation, dataset builders
+│   ├── vision/                    # preprocessing, OCR baseline, VLM extraction
+│   ├── speech/                    # VAD, ASR, TTS, cascade + end-to-end
+│   ├── retrieval/                 # chunking, embeddings, hybrid search, rerank
+│   ├── agents/                    # orchestrator loop, agent definitions, state
+│   ├── tools/                     # MCP server + tool implementations
+│   ├── verify/                    # grounding verifier, injection checks
+│   ├── evals/                     # harness, metrics, judges, golden sets
+│   ├── serving/                   # model clients, vLLM / llama.cpp / MLX backends
+│   ├── training/                  # SFT, GRPO, multi-turn RL environment
+│   ├── api/                       # FastAPI gateway
+│   ├── workers/                   # queue workers per model type
+│   ├── observability/             # tracing, metrics
+│   └── cli.py                     # typer entrypoint
+├── app/                           # PWA: camera + mic front end
+├── deploy/
+│   ├── compose/                   # docker-compose stack
+│   └── k8s/                       # local cluster manifests (kind / k3d)
+├── tests/                         # unit · property · regression · integration
+├── research/                      # user interviews (anonymised), findings
+└── docs/
+    ├── model_card.md
+    ├── data_card.md
+    └── incidents/
+```
+
+**Rule (same as EQD):** notebooks are scratch. Everything reproducible lives in `src/` and runs from the CLI.
+
+---
+
+## Compute plan (no paid cloud yet)
+
+| Where | Used for |
+|---|---|
+| Apple Silicon laptop | Development, local inference (MLX, llama.cpp, Ollama, whisper.cpp), the full Docker Compose / local Kubernetes stack |
+| Free NVIDIA GPU notebooks (Kaggle, Colab) | Learning and benchmarking vLLM, quantization runs, small training jobs |
+| Modal free monthly credits | Short, bounded training and RL runs that need a bigger GPU |
+
+Everything is configuration-driven so that moving to a cloud provider later is a deployment change, not a rewrite. Free-tier limits change; check them before planning a run.
+
+---
+
+## Step 0 — Environment setup
+
+**Status: in progress.**
+
+- `uv` for environments, `ruff`, `mypy`, `pytest`, `hypothesis`, `pre-commit`.
+- CI (GitHub Actions) green from the first commit.
+- Every run parameter in YAML, validated by pydantic. No magic numbers in code.
+- `noticewise --help` prints.
+
+**Acceptance:** `make test` passes, CI runs, CLI scaffold works.
+
+---
+
+## Step 1 — User research
+
+**Status: in progress.**
+
+Before building, talk to 5–10 people who do this work: benefits navigators, community health workers, legal-aid staff.
+
+Questions:
+- Which letters cause the most harm when misunderstood?
+- Which deadlines are missed most, and why?
+- Which languages matter most for the people you serve?
+- What mistake by a tool like this would be dangerous?
+- What would make you trust it, and what would make you stop using it?
+
+Notes are stored anonymised in `research/`. Scope decisions in later steps cite them.
+
+**Acceptance:** at least 5 conversations recorded as notes; the first notice type and the first two languages chosen from them, with the reasoning written down.
+
+---
+
+## Step 2 — Notice dataset and ground truth
+
+**Status: not started.**
+
+There is no public dataset of real people's benefit letters, and there should not be. So:
+
+1. **Templates.** Public sample notices and blank forms from agency websites, with source and licence recorded.
+2. **Synthetic fill.** A generator fills them with fake names, addresses, case numbers, dates and amounts, storing exact ground truth for every field.
+3. **Real photographic noise.** Print a few hundred, photograph them with a real phone: bad light, shadows, folds, angles, partial crops, multi-page. The noise is real; the ground truth is exact.
+4. **Augmentation** on top, kept separate so results can be reported with and without it.
+5. **Audio.** Scripted questions recorded by volunteers in the chosen languages, plus public multilingual speech data and recorded background noise for robustness.
+6. **Splits by template**, not by image, so the test set contains layouts the models never saw.
+
+**Acceptance:**
+- Versioned dataset (DVC) with a data card.
+- Every field of every test image has ground truth and a bounding box.
+- Split leakage check passes (no template shared between train and test).
+
+---
+
+## Step 3 — Document vision
+
+**Status: not started.**
+
+**How it works (learn this cold):** a vision-language model cuts the image into patches, encodes them with a vision encoder, and feeds them to the language model as tokens. Higher resolution reads small print better and costs more tokens. Classical preprocessing (perspective correction, deskew, contrast) is cheap and often decides accuracy.
+
+**Build:**
+- Preprocessing in OpenCV: page detection, perspective warp, deskew, binarisation.
+- **Baseline A:** OCR (Tesseract / PaddleOCR) → small text model extracts fields.
+- **Baseline B:** small VLM (Qwen2.5-VL-3B class; candidates re-checked at build time) extracts fields directly, returning a bounding box per field.
+- Structured output: every field is `{value, box, confidence, readable: bool}`.
+
+**Measure:** field accuracy by field type (dates, amounts, IDs) and photo condition; image tokens and latency per page; where OCR wins and where the VLM wins.
+
+**Acceptance:** comparison table on the held-out test set; deadline-field accuracy reported separately; the model can say a field is unreadable.
+
+---
+
+## Step 4 — Speech in and out
+
+**Status: not started.**
+
+**How it works:** speech recognition models like Whisper convert audio to a log-mel spectrogram and decode text from it. Voice activity detection decides when the user has stopped speaking. A voice turn has a latency budget — listen, think, speak — and users notice anything much over a second or two before the reply starts.
+
+**Build:**
+- VAD (Silero class), ASR (faster-whisper / whisper.cpp), TTS (Piper / Kokoro class).
+- **Cascade:** ASR → text model → TTS.
+- **End-to-end:** a small omni-modal model (Qwen2.5-Omni / Gemma 3n class; re-checked at build time).
+- Streaming where it helps time-to-first-audio.
+
+**Measure:** word error rate by language and noise level; time to first audio; failure cases per approach (numbers and dates spoken aloud are a known weak spot — test them specifically).
+
+**Acceptance:** cascade vs end-to-end table across languages and noise; numbers-in-speech accuracy reported on its own.
+
+---
+
+## Step 5 — Retrieval over program rules
+
+**Status: not started.**
+
+The assistant explains what a notice means using the program's own published rules, not model memory.
+
+**Build:** chunking of official handbooks (structure-aware, keeping section headings), multilingual embeddings, PostgreSQL + pgvector, hybrid search (BM25 + vector), a reranker, citations back to the source section.
+
+**Measure:** recall@k and MRR on a labelled question set; with and without the reranker; cross-language retrieval (question in Spanish, handbook in English).
+
+**Acceptance:** retrieval report with numbers; every rules-based statement in an answer carries a citation.
+
+---
+
+## Step 6 — Agents and tool calling
+
+**Status: not started.**
+
+**How it works:** function calling is the model emitting a structured call that code executes; constrained decoding guarantees the call is valid JSON at the token level. The agent loop is a state machine: observe, decide, call, check, repeat, with retries, timeouts and a step budget. Written by hand first, so the moving parts are understood before reaching for a framework.
+
+**Agents:** conversation, document reader, rules, action planner, verifier, escalation.
+
+**Tools (exposed over MCP):** `read_document`, `search_rules`, `create_reminder` (ICS), `build_checklist`, `draft_response`, `check_supporting_document`, `escalate_to_navigator`.
+
+**Measure:** task success on multi-step scenarios; single agent vs multi-agent; steps and latency per task.
+
+**Acceptance:** full tool-call traces persisted and viewable; multi-agent vs single-agent comparison reported with numbers, whichever wins.
+
+---
+
+## Step 7 — Verifier, safety and privacy
+
+**Status: not started.**
+
+- **Grounding verifier.** Every date, amount and case number in an answer must match an extracted field with a bounding box. Unsupported figures get one corrective retry, then the answer is blocked and the user is asked for a better photo or escalated. (Grown from EQD's fact-checker, extended across modalities.)
+- **Prompt injection from documents.** A letter is untrusted input: text printed on a page must never become an instruction. A dedicated test suite of adversarial printed documents.
+- **Escalation policy.** Ambiguous, high-stakes or unreadable cases go to a human, with consent.
+- **Privacy.** PII redaction in logs, encryption at rest, no retention by default, local processing, a full audit trail of actions.
+- **No autonomous submission.** Drafts only; the person sends.
+
+**Acceptance:** zero confidently wrong deadlines on the test set; injection suite results reported; privacy controls covered by tests.
+
+---
+
+## Step 8 — Evaluation harness
+
+**Status: not started.**
+
+**Build:**
+- One command scores the whole system end to end.
+- Golden sets for extraction, speech, retrieval and full multi-step tasks.
+- Trajectory-level scoring: tool choice, arguments, intermediate results, final outcome.
+- LLM-as-judge only where code cannot check, calibrated against human labels, with agreement reported.
+- CI gate: a change that lowers deadline accuracy or raises the dangerous-error rate does not merge.
+- Comparison with off-the-shelf tools (Inspect, promptfoo) and lm-evaluation-harness for model-level checks — and why each is or is not used.
+
+**Headline metrics:** deadline accuracy · dangerous-error rate · abstention quality · WER · task success · latency · cost per task.
+
+**Acceptance:** harness runs in CI; judge–human agreement reported; at least one regression caught by the gate and written up.
+
+---
+
+## Step 9 — Serving and inference
+
+**Status: not started.**
+
+**How it works:** generation has two phases — *prefill* (process the prompt, compute-bound) and *decode* (one token at a time, memory-bound). The KV cache stores past attention keys and values; its size decides how many users fit on one GPU. vLLM's PagedAttention manages that cache in pages like virtual memory; continuous batching adds and removes requests mid-flight; prefix caching reuses shared prompt prefixes; speculative decoding drafts tokens with a small model and verifies them with the big one.
+
+**Build:**
+- vLLM on NVIDIA (free notebook GPUs), OpenAI-compatible API, structured outputs.
+- llama.cpp / MLX on Apple Silicon serving the same models.
+- One client interface in `serving/` so backends are swappable by config.
+
+**Measure:** throughput and latency (time to first token, tokens/s, p50/p95) as concurrency rises; KV-cache memory math checked against observed capacity; prefix-caching gain on this workload's shared system prompts.
+
+**Acceptance:** latency/throughput curves for both backends; capacity prediction vs measurement.
+
+---
+
+## Step 10 — Quantization
+
+**Status: not started.**
+
+**How it works:** quantization stores weights (and optionally the KV cache) in fewer bits. GPTQ and AWQ use calibration data to decide how to round; NF4 (bitsandbytes) suits fine-tuning; GGUF k-quants serve llama.cpp; FP8 needs newer GPUs.
+
+**Measure on this task's own eval, not generic benchmarks:** does 4-bit hurt reading numbers from images more than it hurts general text quality? Accuracy vs memory vs latency vs cost per task, per method.
+
+**Acceptance:** quantization table per model and method; the chosen production setting justified by it.
+
+---
+
+## Step 11 — Training: SFT, GRPO, multi-turn RL
+
+**Status: not started.**
+
+1. **SFT (LoRA / QLoRA).** Teacher-generated traces, kept only if they pass the verifier (rejection sampling).
+2. **GRPO on the document reader.** Verifiable rewards: exact match on dates, amounts and IDs; reward for an honest "unreadable"; heavy penalty for a confident wrong value. GRPO estimates advantages from a group of samples instead of a learned critic — compared directly with PPO.
+3. **Multi-turn RL for the orchestrator.** A simulated-user environment (personas with documents and questions). Reward: correct deadline and checklist, few turns, appropriate escalation; penalty for unsupported claims.
+4. **Reward hacking, watched for on purpose.** The obvious exploits: writing fewer numbers so fewer can fail, and escalating everything to avoid errors. Detect, document, fix, re-measure.
+
+Experiment tracking in MLflow; fixed seeds; every result the mean of several seeds with its range.
+
+**Acceptance:** base vs SFT vs SFT+GRPO vs teacher on the held-out set; multi-turn RL vs prompted orchestrator; a reward-hacking write-up with before/after numbers.
+
+---
+
+## Step 12 — Scaling and observability
+
+**Status: not started.**
+
+**Build:**
+- FastAPI gateway, Redis job queue, separate worker pools for speech, vision and language models.
+- Backpressure, rate limits, timeouts, graceful degradation (fall back to text if speech is overloaded).
+- Docker Compose stack, then a local Kubernetes cluster (kind / k3d) with autoscaling on queue depth.
+- OpenTelemetry traces across every hop; Prometheus metrics (TTFT, tokens/s, queue depth, worker utilisation); Grafana dashboards; self-hosted LLM tracing.
+
+**Measure:** load test (k6 / Locust) to the breaking point, find the bottleneck, fix it, re-test — reported before and after.
+
+**Acceptance:** load-test report; autoscaling demonstrated; SLOs defined and measured.
+
+---
+
+## Step 13 — The app and the pilot
+
+**Status: not started.**
+
+- PWA: camera capture with framing guidance, push-to-talk and hands-free voice, large type, works on low-end phones.
+- Pilot with the navigators from Step 1: real sessions on test documents, then (only with consent and safeguards) on real ones.
+
+**Acceptance:** pilot feedback documented, including what did not work and what changed because of it.
+
+---
+
+## Step 14 — Documentation: model card, data card, incidents
+
+**Status: not started.**
+
+- **Model card:** intended use, out-of-scope use, metrics by language and photo condition, known failure modes.
+- **Data card:** sources, licences, generation process, what is synthetic, known gaps.
+- **Incident reports:** every serious failure written up in the EQD format — detection, investigation, root cause, fix, validation, lessons.
+
+**The limitations sections are what a reviewer reads first.**
+
+---
+
+## Step 15 — Engineering polish
+
+**Status: not started.**
+
+- Testing pyramid: unit, property-based (`hypothesis`), regression (golden files), integration (full stack, models mocked).
+- Reproducibility manifest per run: git SHA, config hashes, model versions, library versions.
+- `make reproduce` regenerates every number in this README.
+- Measured performance against targets, reported honestly — met or not.
+
+---
+
+## Timeline
+
+| Weeks | Focus | Exit criterion |
+|---|---|---|
+| 1 | Steps 0–1 | Repo + CI green; first interviews done |
+| 1–2 | Step 2 | Versioned dataset with real photo noise |
+| 2–3 | Step 3 | OCR vs VLM comparison table |
+| 3–4 | Step 4 | Cascade vs end-to-end speech table |
+| 4–5 | Steps 5–7 | Agents + tools + verifier working end to end |
+| 5 | Step 8 | Eval harness in CI |
+| 6–7 | Steps 9–10 | Serving curves + quantization table |
+| 8–10 | Step 11 | SFT / GRPO / multi-turn RL results |
+| 10–11 | Step 12 | Load test + autoscaling + dashboards |
+| 12 | Steps 13–15 | Pilot, docs, polish |
+
+**MVP checkpoint (end of week 5):** one notice type, two languages, photo → spoken explanation + deadline + checklist, every figure verified.
+
+---
+
+## Acceptance criteria
+
+**Correctness**
+- [ ] Zero confidently wrong deadlines on the held-out test set
+- [ ] Deadline field accuracy reported by photo condition and language
+- [ ] Every number in every answer traceable to an image region
+- [ ] Unreadable fields reported as unreadable, not guessed
+
+**AI engineering**
+- [ ] OCR vs VLM, cascade vs end-to-end speech, single vs multi-agent — all measured
+- [ ] vLLM and Apple Silicon serving benchmarked
+- [ ] Quantization evaluated on this task's own metrics
+- [ ] SFT, GRPO and multi-turn RL each beat or honestly fail to beat their baselines
+- [ ] Reward hacking found, documented and fixed
+
+**Systems**
+- [ ] Full stack runs from one command (Compose) and on a local Kubernetes cluster
+- [ ] Load test with bottleneck found and fixed
+- [ ] Traces, metrics and dashboards live
+
+**Safety and people**
+- [ ] Prompt-injection suite passes
+- [ ] Privacy controls tested
+- [ ] At least 5 user-research conversations; pilot feedback documented
+
+**Communication**
+- [ ] Model card, data card, at least one incident report
+- [ ] This README accurate to what is actually built
+
+---
+
+## Interview preparation
+
+1. **"Why small models?"** Privacy first (sensitive documents stay on controlled hardware), then cost and latency — and the measured accuracy gap against a large model, stated honestly.
+2. **"How do you know it doesn't hallucinate deadlines?"** The verifier, the dangerous-error metric, the CI gate — and the cases it still misses.
+3. **"Cascade or end-to-end speech?"** Your own table, by language and noise.
+4. **"Walk me through what happens in vLLM when 50 users hit it."** Prefill vs decode, KV cache, paging, continuous batching — with your capacity math and the measured curve.
+5. **"What broke when you trained with RL?"** The reward-hacking story, start to finish.
+6. **"How did you decide what to build?"** The navigator interviews, and what changed because of them.
+
+---
+
+## References
+
+**The problem**
+- KFF, *An Examination of Medicaid Renewal Outcomes and Enrollment Changes at the End of the Unwinding*
+- KFF, *Understanding Medicaid Procedural Disenrollment Rates*
+- KFF Health News, *About a Quarter of Adults Disenrolled in the Medicaid Unwinding Are Uninsured*
+
+**Models and methods**
+- Radford et al., "Robust Speech Recognition via Large-Scale Weak Supervision" (2022) — Whisper
+- Qwen Team, Qwen2.5-VL Technical Report (2025)
+- Kwon et al., "Efficient Memory Management for Large Language Model Serving with PagedAttention" (2023) — vLLM
+- Leviathan et al., "Fast Inference from Transformers via Speculative Decoding" (2023)
+- Frantar et al., "GPTQ" (2022); Lin et al., "AWQ" (2023)
+- Hu et al., "LoRA" (2021); Dettmers et al., "QLoRA" (2023)
+- Shao et al., "DeepSeekMath" (2024) — GRPO
+- Wang et al., "RAGEN" (2025) — multi-turn agent RL
+- Model Context Protocol specification
+
+---
+
+## Licence and disclaimer
+
+MIT. This is a research and demonstration project. It does not give legal advice, does not determine eligibility for any program, is not affiliated with any government agency, and must not be relied on as the only source for decisions about benefits or deadlines. Always confirm with the agency or a qualified navigator.
