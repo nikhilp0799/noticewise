@@ -88,3 +88,49 @@ def test_python_dash_m_entrypoint() -> None:
         check=True,
     )
     assert result.stdout.strip() == f"noticewise {__version__}"
+
+
+# --------------------------------------------------------------------- data generate
+
+
+def test_data_generate_end_to_end(tmp_path: Path) -> None:
+    out = tmp_path / "run"
+    result = runner.invoke(app, ["data", "generate", "--n", "2", "--seed", "4", "--out", str(out)])
+    assert result.exit_code == 0, result.output
+    assert "wrote 2 notices" in result.output
+    lines = (out / "ground_truth.jsonl").read_text(encoding="utf-8").splitlines()
+    assert len(lines) == 2
+    assert (out / "manifest.json").is_file()
+
+    again = runner.invoke(app, ["data", "generate", "--n", "2", "--out", str(out)])
+    assert again.exit_code == 1
+    assert "not empty" in again.output
+
+
+def test_data_generate_default_out(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("noticewise.cli.find_project_root", lambda: tmp_path)
+    result = runner.invoke(app, ["data", "generate", "--n", "1", "--seed", "9"])
+    assert result.exit_code == 0, result.output
+    runs = list((tmp_path / "data" / "synthetic").iterdir())
+    assert len(runs) == 1
+    assert runs[0].name.startswith("coverage_renewal_request-s9-n1-")
+
+
+def test_data_generate_bad_config(tmp_path: Path) -> None:
+    bad = tmp_path / "data.yaml"
+    bad.write_text("templates_dir: x\n", encoding="utf-8")
+    result = runner.invoke(
+        app, ["data", "generate", "--config", str(bad), "--out", str(tmp_path / "o")]
+    )
+    assert result.exit_code == 1
+    assert "is invalid" in result.output
+
+
+def test_data_generate_without_extra(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    for module in ("noticewise.data.generate", "noticewise.data.render", "noticewise.data.locate"):
+        monkeypatch.delitem(sys.modules, module, raising=False)
+    monkeypatch.setitem(sys.modules, "weasyprint", None)
+    result = runner.invoke(app, ["data", "generate", "--out", str(tmp_path / "o")])
+    assert result.exit_code == 1
+    assert "weasyprint is not installed" in result.output
+    assert "uv sync --extra data" in result.output

@@ -1,0 +1,30 @@
+html { font-family: "NW Serif"; font-size: 10pt; }
+header { display: flex; justify-content: space-between; align-items: baseline; border-bottom: 1pt solid #5a2d82; padding-bottom: 4pt; margin-bottom: 10pt; }
+.agency-name { font-family: "NW Sans"; font-weight: bold; font-size: 12pt; color: #5a2d82; }
+.pg { font-family: "NW Sans"; font-size: 8.5pt; }
+.grid { display: flex; gap: 0.25in; }
+aside { width: 1.9in; background: #efe9f5; padding: 8pt; font-family: "NW Sans"; font-size: 8.5pt; line-height: 1.35; }
+aside h3 { font-size: 9.5pt; margin: 0 0 3pt; color: #5a2d82; }
+aside h3 + div { margin-top: 0; }
+aside .gap { margin-top: 4pt; }
+aside h3:not(:first-child) { margin-top: 12pt; }
+.kv span { display: inline-block; width: 0.45in; color: #555; }
+main { flex: 1; }
+.date { text-align: right; margin-bottom: 8pt; }
+.recipient { line-height: 1.35; margin-bottom: 12pt; }
+h1 { font-family: "NW Sans"; font-size: 13.5pt; margin: 0 0 6pt; }
+h2 { font-family: "NW Sans"; font-size: 10.5pt; color: #5a2d82; margin: 10pt 0 3pt; }
+p { margin: 0 0 6pt; }
+ul { margin: 0 0 6pt; padding-left: 14pt; }
+.callout { border: 1pt solid #5a2d82; padding: 5pt 7pt; margin: 6pt 0; }
+table { border-collapse: collapse; width: 100%; font-size: 9.5pt; }
+td { border-bottom: 0.5pt solid #bba; padding: 3pt 2pt; }
+.num { text-align: right; }
+.see { margin-top: 8pt; font-family: "NW Sans"; font-size: 8.5pt; }
+.case2 { font-family: "NW Sans"; font-size: 9pt; text-align: right; margin-bottom: 6pt; }
+.grid2 { display: flex; gap: 0.3in; }
+.grid2 > div:first-child { flex: 1.6; }
+.deadline-box { flex: 1; border: 2pt solid #5a2d82; padding: 10pt; text-align: center; align-self: flex-start; font-family: "NW Sans"; }
+.deadline-box .lbl { font-size: 9pt; }
+.deadline-box .big { font-size: 16pt; font-weight: bold; margin-top: 4pt; }
+footer { margin-top: 18pt; font-size: 8.5pt; color: #444; }

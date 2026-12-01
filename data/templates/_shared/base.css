@@ -1,0 +1,29 @@
+/* Shared by every notice layout. Fonts are committed under _fonts/ and given private family
+   names so a system font can never be substituted (see _fonts/FONTS.md). */
+@font-face { font-family: "NW Sans"; font-weight: normal; src: url("../_fonts/ptsans/PT_Sans-Web-Regular.ttf"); }
+@font-face { font-family: "NW Sans"; font-weight: bold; src: url("../_fonts/ptsans/PT_Sans-Web-Bold.ttf"); }
+@font-face { font-family: "NW Serif"; font-weight: normal; src: url("../_fonts/ptserif/PT_Serif-Web-Regular.ttf"); }
+@font-face { font-family: "NW Serif"; font-weight: bold; src: url("../_fonts/ptserif/PT_Serif-Web-Bold.ttf"); }
+@font-face { font-family: "NW Mono"; font-weight: normal; src: url("../_fonts/ibmplexmono/IBMPlexMono-Regular.ttf"); }
+@font-face { font-family: "NW Mono"; font-weight: bold; src: url("../_fonts/ibmplexmono/IBMPlexMono-Bold.ttf"); }
+
+@page { size: letter; margin: 0.55in 0.65in; }
+
+html { font-family: "NW Sans"; font-size: 10pt; line-height: 1.3; color: #111; }
+body { margin: 0; }
+/* Every element inherits a committed font unless a layout sets one explicitly. */
+body * { font-family: inherit; }
+/* No ligatures (text extraction must return "fi", not one glyph) and no automatic
+   hyphenation (a hyphen inserted at a line break would change a field's text). */
+* { font-variant-ligatures: none; hyphens: manual; font-style: normal; }
+em { font-weight: bold; }
+
+/* Field spans (see noticewise.data.render.FieldMarker). */
+.nw-nowrap { white-space: nowrap; }
+
+/* Explicit pages: each layout declares its page count in layout.yaml. */
+.page { break-after: page; }
+.page:last-child { break-after: auto; }
+
+/* A drawn checkbox (glyphs like U+2610 are not in the committed fonts). */
+.box { display: inline-block; width: 7pt; height: 7pt; border: 0.8pt solid #333; margin-right: 4pt; vertical-align: -1pt; }

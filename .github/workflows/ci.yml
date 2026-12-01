@@ -30,8 +30,15 @@ jobs:
         with:
           enable-cache: true
 
-      - name: Install dependencies (locked)
-        run: uv sync --locked
+      # WeasyPrint 70.0 system libraries for Ubuntu with wheels, as listed in its install docs.
+      - name: Install WeasyPrint system libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libpango-1.0-0 libharfbuzz0b libpangoft2-1.0-0 libharfbuzz-subset0
+
+      - name: Install dependencies (locked, all extras)
+        run: uv sync --locked --all-extras
 
       - name: Lint
         run: uv run ruff check --output-format=github .
@@ -50,3 +57,4 @@ jobs:
           uv run noticewise --help
           uv run noticewise config show
           uv run noticewise doctor
+          uv run noticewise data generate --n 10 --seed 0 --out "$RUNNER_TEMP/notices"

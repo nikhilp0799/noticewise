@@ -1,0 +1,88 @@
+# Synthetic notice generation (Step 2A). Validated by noticewise.data.config.DataConfig:
+# unknown keys are errors. Adding a notice type = a new block under notice_types plus
+# templates in data/templates/<notice_type>/.
+
+templates_dir: data/templates
+
+render:
+  dpi: 150
+  # A located text match must start within this distance of its HTML element's box.
+  anchor_tolerance_pt: 3.0
+  # Allowed box difference when comparing ground truth generated on different machines.
+  cross_machine_box_tolerance_pt: 0.5
+
+dates:
+  notice_date_min: 2026-01-05
+  notice_date_max: 2027-12-17
+
+# Invented jurisdiction: nothing here should point at a real agency.
+jurisdiction:
+  state_name: State of Westmark
+  state_code: WM
+  agency_name: Westmark Department of Health Coverage
+  towns:
+    - Alder Falls
+    - Brennick
+    - Cold Harbor Mills
+    - Dunmere
+    - East Halloway
+    - Fenwick Crossing
+    - Greyhaven
+    - Hollin Bay
+    - Ivesport
+    - Juniper Flats
+  zip_range: { min: 100, max: 499 }   # printed as 00100-00499, never assigned
+  area_codes: [207, 315, 413, 505, 608, 717, 802, 919]
+
+notice_types:
+  coverage_renewal_request:
+    languages: [en]
+    program_name: Westmark Health Coverage
+    required_fields:
+      - response_deadline
+      - notice_date
+      - case_number
+      - office_name
+      - office_phone
+      - recipient_name
+      - address_lines
+      - requested_documents
+      - page_numbers
+    response_deadline_days: { min: 10, max: 30 }
+    business_days_only: true          # weekend deadlines move to the next Monday
+    hearing_request_days: 90
+    coverage_end_months_after_deadline: { min: 1, max: 2 }
+    printed_date_days_before_notice: { min: 0, max: 3 }
+    recipient_age_years: { min: 19, max: 64 }
+    case_number: { prefix: WM-RN-, digits: 8 }
+    reference_id: { prefix: REF, digits: 10 }
+    form_number: HC-210
+    requested_documents:
+      count: { min: 1, max: 4 }
+      kinds:
+        proof_of_income:
+          - Pay stubs for the last 30 days
+          - A letter from your employer that shows your gross pay
+          - Your most recent unemployment benefit statement
+        proof_of_self_employment:
+          - Your most recent federal tax return with all schedules
+          - A record of business income and expenses for the last 3 months
+        proof_of_address:
+          - A utility bill dated in the last 60 days
+          - A signed lease or rental agreement
+        proof_of_household:
+          - A list of everyone who lives with you and their dates of birth
+        proof_of_other_coverage:
+          - A copy of the front and back of any other health insurance card
+        proof_of_expenses:
+          - Receipts for child care you paid in the last month
+    amounts:
+      - role: monthly_income_on_file
+        label: Monthly household income we have on file
+        range: { min: 800.00, max: 6500.00, whole_dollars: false }
+      - role: monthly_income_limit
+        label: Income limit for your household size
+        range: { min: 1500.00, max: 7500.00, whole_dollars: true }
+      - role: monthly_premium
+        label: Your monthly premium
+        range: { min: 0.00, max: 150.00, whole_dollars: true }

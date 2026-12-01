@@ -1,0 +1,58 @@
+{% extends "_shared/base.html.j2" %}
+{% block content %}
+<div class="page">
+  <section class="head">
+    <div class="sender">
+      <div class="agency-name">{{ agency_name }}</div>
+      <div>{{ f("office_name") }}</div>
+      {% for k in office_address_lines %}<div>{{ f(k) }}</div>{% endfor %}
+    </div>
+    <table class="summary">
+      <tr><th>Notice</th><td>{{ f("form_number") }}</td></tr>
+      <tr><th>Notice date</th><td>{{ f("notice_date") }}</td></tr>
+      <tr><th>Case number</th><td>{{ f("case_number") }}</td></tr>
+      <tr><th>SSN</th><td>{{ f("ssn") }}</td></tr>
+      <tr><th>To contact us</th><td>{{ f("office_phone") }}</td></tr>
+      <tr><th colspan="2" class="pg">{{ page_label(1) }}</th></tr>
+    </table>
+  </section>
+
+  <div class="recipient">
+    <div>{{ f("recipient_name") }}</div>
+    {% for k in address_lines %}<div>{{ f(k) }}</div>{% endfor %}
+  </div>
+
+  <div class="headline">
+    <div class="kicker">Renewal: action required</div>
+    <div class="big">Respond by {{ f("response_deadline") }}</div>
+  </div>
+
+  <section class="cols">
+    <div class="left">
+      <h2>What you need to do</h2>
+      <p>Your {{ f("program_name") }} is up for its yearly review. Send us the items listed
+      below. We have to receive them by {{ f("response_deadline") }}.</p>
+      <ul>
+        {% for k in requested_documents %}<li>{{ f(k) }}</li>{% endfor %}
+      </ul>
+      <h2>If you do not respond</h2>
+      <p>We will have to stop your coverage. Your last day of coverage would be {{ f("coverage_end_date") }}.</p>
+      <h2>Your right to a hearing</h2>
+      <p>If you disagree with a decision we make, ask for a hearing. We need your request by {{ f("hearing_request_deadline") }}.</p>
+    </div>
+    <div class="right">
+      <h2>Information we have on file</h2>
+      <table class="onfile">
+        {% for k in amounts %}<tr><td>{{ label(k) }}</td><td class="num">{{ f(k) }}</td></tr>{% endfor %}
+      </table>
+      <p class="note">If any of this is wrong, tell us when you send your documents.</p>
+    </div>
+  </section>
+
+  <footer>
+    <span>Printed {{ f("printed_date") }}</span>
+    <span>Reference {{ f("reference_id") }}</span>
+    <span>TTY {{ f("tty_phone") }}</span>
+  </footer>
+</div>
+{% endblock %}

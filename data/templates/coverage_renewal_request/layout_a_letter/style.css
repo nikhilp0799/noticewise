@@ -1,0 +1,20 @@
+html { font-family: "NW Serif"; font-size: 10.5pt; }
+.letterhead { display: flex; align-items: center; border-bottom: 1.5pt solid #1d3f6e; padding-bottom: 6pt; }
+.seal { width: 34pt; height: 34pt; border: 2pt solid #1d3f6e; border-radius: 50%; color: #1d3f6e;
+        font-family: "NW Sans"; font-weight: bold; text-align: center; line-height: 34pt; margin-right: 10pt; }
+.agency-name { font-family: "NW Sans"; font-weight: bold; font-size: 13pt; color: #1d3f6e; }
+.office { font-family: "NW Sans"; font-size: 8.5pt; color: #333; }
+.sep { padding: 0 4pt; }
+.top { display: flex; justify-content: space-between; margin: 14pt 0 10pt; }
+.recipient { width: 3.2in; line-height: 1.35; }
+.meta { border-collapse: collapse; font-family: "NW Sans"; font-size: 9pt; }
+.meta th { text-align: left; font-weight: normal; color: #555; padding: 1pt 8pt 1pt 0; }
+.meta td { font-weight: bold; padding: 1pt 0; }
+h1 { font-family: "NW Sans"; font-size: 14pt; color: #1d3f6e; margin: 6pt 0 8pt; }
+h2 { font-family: "NW Sans"; font-size: 11pt; color: #1d3f6e; margin: 10pt 0 3pt; }
+p { margin: 0 0 6pt; }
+.docs li { margin-bottom: 2pt; }
+ol { margin: 0 0 6pt; padding-left: 16pt; }
+footer { border-top: 0.75pt solid #999; margin-top: 12pt; padding-top: 5pt; font-family: "NW Sans";
+         font-size: 8.5pt; display: flex; justify-content: space-between; }
+.pageno { white-space: nowrap; padding-left: 12pt; }

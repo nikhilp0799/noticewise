@@ -3,6 +3,8 @@
 /data/**
 !/data/**/
 !/data/**/.gitkeep
+# Notice templates, their fonts and SOURCES.md are source code, not data: track them.
+!/data/templates/**
 
 # ---- Model weights, checkpoints, run outputs
 /models/

@@ -1,0 +1,66 @@
+{% extends "_shared/base.html.j2" %}
+{% block content %}
+<div class="page">
+  <header>
+    <div class="agency-name">{{ agency_name }}</div>
+    <div class="pg">{{ page_label(1) }}</div>
+  </header>
+  <div class="grid">
+    <aside>
+      <h3>Contact us</h3>
+      <div>{{ f("office_name") }}</div>
+      {% for k in office_address_lines %}<div>{{ f(k) }}</div>{% endfor %}
+      <div class="gap">Phone {{ f("office_phone") }}</div>
+      <div>TTY {{ f("tty_phone") }}</div>
+      <h3>Your case</h3>
+      <div class="kv"><span>Case</span>{{ f("case_number") }}</div>
+      <div class="kv"><span>Notice</span>{{ f("reference_id") }}</div>
+      <div class="kv"><span>SSN</span>{{ f("ssn") }}</div>
+      <div class="kv"><span>Form</span>{{ f("form_number") }}</div>
+    </aside>
+    <main>
+      <div class="date">{{ f("notice_date") }}</div>
+      <div class="recipient">
+        <div>{{ f("recipient_name") }}</div>
+        {% for k in address_lines %}<div>{{ f(k) }}</div>{% endfor %}
+      </div>
+      <h1>Please send us information by {{ f("response_deadline") }}</h1>
+      <p>We are checking whether you can keep your {{ f("program_name") }} for another year.
+      We could not confirm everything with the records we can access, so we need you to send:</p>
+      <ul>{% for k in requested_documents %}<li>{{ f(k) }}</li>{% endfor %}</ul>
+      <p>Put your case number on each page you send.</p>
+      <div class="callout">If we do not get these items, your coverage will end on {{ f("coverage_end_date") }}.</div>
+      <h2>Amounts we used</h2>
+      <table>{% for k in amounts %}<tr><td>{{ label(k) }}</td><td class="num">{{ f(k) }}</td></tr>{% endfor %}</table>
+      <p class="see">Your rights are explained on the next page.</p>
+    </main>
+  </div>
+</div>
+
+<div class="page">
+  <header>
+    <div class="agency-name">{{ agency_name }}</div>
+    <div class="pg">{{ page_label(2) }}</div>
+  </header>
+  <div class="case2">Case {{ f("case_number") }}</div>
+  <h1>Your rights</h1>
+  <div class="grid2">
+    <div>
+      <h2>You can ask for a fair hearing</h2>
+      <p>If you think a decision about your coverage is wrong, you can ask for a fair hearing. A
+      hearing officer who was not part of the decision will review it.</p>
+      <h2>How to ask</h2>
+      <p>Call us, write to us, or come to the office listed on page one. Tell us which decision you
+      disagree with and why.</p>
+      <h2>Getting help</h2>
+      <p>You can bring a friend, a relative or a lawyer to the hearing. Free legal help may be
+      available in your area.</p>
+    </div>
+    <div class="deadline-box">
+      <div class="lbl">We must receive your hearing request by</div>
+      <div class="big">{{ f("hearing_request_deadline") }}</div>
+    </div>
+  </div>
+  <footer>This notice was printed on {{ f("printed_date") }}.</footer>
+</div>
+{% endblock %}

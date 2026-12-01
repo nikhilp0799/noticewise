@@ -5,8 +5,11 @@ repos:
   - repo: https://github.com/pre-commit/pre-commit-hooks
     rev: v6.0.0
     hooks:
+      # Vendored fonts and their licence texts stay byte-for-byte as published upstream.
       - id: trailing-whitespace
+        exclude: ^data/templates/_fonts/
       - id: end-of-file-fixer
+        exclude: ^data/templates/_fonts/
       - id: check-yaml
       - id: check-toml
       - id: check-added-large-files
