@@ -179,12 +179,30 @@ class NameSource(_Frozen):
     weight: float = Field(gt=0)
     given: tuple[str, ...] = ()
     family: tuple[str, ...] = ()
+    # Whole-word fixes for misspellings in the source data, e.g. Faker es_MX "Rodríquez".
+    corrections: dict[str, str] = Field(default_factory=dict)
 
     @model_validator(mode="after")
     def _lists_only_for_lists(self) -> Self:
         if (self.kind == "lists") != bool(self.given and self.family):
             raise ValueError("'lists' sources need given and family names; Faker sources none")
+        bad = [w for pair in self.corrections.items() for w in pair if not w or " " in w]
+        if bad:
+            raise ValueError(f"corrections map single non-empty words to words: {bad}")
         return self
+
+    def correct(self, name: str) -> str:
+        """Apply the whole-word corrections to a drawn name."""
+        return " ".join(self.corrections.get(word, word) for word in name.split(" "))
+
+
+class TaglineTranslations(_Frozen):
+    """Provenance of the tagline translations, recorded in every run manifest."""
+
+    languages: tuple[LanguageCode, ...] = Field(min_length=1)
+    source: Literal["machine-written", "professional", "community"]
+    reviewed_by_native_speakers: StrictBool
+    note: str = Field(min_length=1)
 
 
 class PremiumTier(_Frozen):
@@ -302,6 +320,7 @@ class DataConfig(_Frozen):
     dates: DateWindow
     jurisdiction: Jurisdiction
     recipient_names: tuple[NameSource, ...] = Field(min_length=1)
+    tagline_translations: TaglineTranslations
     notice_types: dict[str, NoticeTypeConfig] = Field(min_length=1)
 
     @field_validator("templates_dir", mode="after")

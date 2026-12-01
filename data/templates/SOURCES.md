@@ -109,3 +109,14 @@ language-assistance taglines.
 - **Wording:** all of it, including the Spanish, Haitian Creole, Portuguese, Vietnamese,
   Chinese and Arabic taglines, was written for this project. No agency text was copied.
 - **Caveat:** the translations have not been reviewed by native speakers.
+
+## Known limitations
+
+- **Tagline translations are unreviewed.** The Spanish, Haitian Creole, Portuguese,
+  Vietnamese, Chinese and Arabic taglines in `_shared/boilerplate.html.j2` were
+  machine-written for this project. Native speakers have not reviewed them. They are good
+  enough to give the documents realistic multilingual density for extraction research, but
+  they must not be shown to real people until they are reviewed.
+- **Every run records this.** The manifest's `tagline_translations` field (source
+  `machine-written`, `reviewed_by_native_speakers: false`) comes from `configs/data.yaml`.
+  Update it there once a review has happened.

@@ -415,8 +415,13 @@ metrics as before, plus pages per notice.
 - **Faker quirks.**
   - `vi_VN` first names are English placeholders, so Vietnamese names come from curated
     lists.
-  - `es_MX` data contains the misspelling "Rodríquez" (for Rodríguez). It is kept, because
-    it is Faker's data, not ours, and real records contain typos too.
+  - `es_MX` data contains the misspelling "Rodríquez" (for Rodríguez). It was kept at
+    first, then corrected so that an unintended misspelling is not baked into the dataset.
+    Each name source can carry a `corrections` map of whole-word fixes, and es_MX maps
+    Rodríquez to Rodríguez.
+- **Translation provenance.** `configs/data.yaml` records that the taglines are
+  machine-written and unreviewed (`tagline_translations`). Every run manifest copies this,
+  and `SOURCES.md` lists it under Known limitations.
 - **Wording consistency.** A review of the sample found one layout saying "if we do not
   receive the items" in a postmark notice. It is now neutral. A test checks that every
   postmark notice mentions "postmark" and that no "received by" notice does.
