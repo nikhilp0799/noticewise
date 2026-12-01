@@ -50,6 +50,10 @@ UNASSIGNED_ZIP_MAX: Final = 500
 # NANP area codes start at 200.
 AREA_CODE_MIN: Final = 200
 AREA_CODE_MAX: Final = 999
+# The invented state has two or three area codes.
+STATE_AREA_CODES_MIN: Final = 2
+STATE_AREA_CODES_MAX: Final = 3
+RESIDENTIAL_SUFFIXES: Final = frozenset({"St", "Ave", "Rd", "Ln", "Ct", "Dr", "Pl", "Way"})
 
 RequiredField = Literal[
     "response_deadline",
@@ -79,10 +83,11 @@ class IntRange(_Frozen):
         return self
 
 
-class MoneyRange(_Frozen):
-    min: Decimal = Field(ge=0, decimal_places=2)
-    max: Decimal = Field(ge=0, decimal_places=2)
-    whole_dollars: StrictBool
+class FractionRange(_Frozen):
+    """A range of fractions strictly between 0 and 1."""
+
+    min: Decimal = Field(gt=0, lt=1)
+    max: Decimal = Field(gt=0, lt=1)
 
     @model_validator(mode="after")
     def _ordered(self) -> Self:
@@ -123,7 +128,11 @@ class Jurisdiction(_Frozen):
     agency_name: str = Field(min_length=1)
     towns: tuple[str, ...] = Field(min_length=1)
     zip_range: IntRange
-    area_codes: tuple[int, ...] = Field(min_length=1)
+    area_codes: tuple[int, ...]
+    street_names: tuple[str, ...] = Field(min_length=1)
+    street_suffixes: tuple[str, ...] = Field(min_length=1)
+    unit_formats: tuple[str, ...] = Field(min_length=1)
+    unit_probability: float = Field(ge=0, le=1)
 
     @field_validator("zip_range")
     @classmethod
@@ -138,13 +147,87 @@ class Jurisdiction(_Frozen):
         bad = [code for code in value if not AREA_CODE_MIN <= code <= AREA_CODE_MAX]
         if bad:
             raise ValueError(f"area codes must be 200-999: {bad}")
+        if not STATE_AREA_CODES_MIN <= len(set(value)) <= STATE_AREA_CODES_MAX:
+            raise ValueError("the state must have 2 or 3 distinct area codes")
+        return value
+
+    @field_validator("street_suffixes")
+    @classmethod
+    def _residential(cls, value: tuple[str, ...]) -> tuple[str, ...]:
+        bad = sorted(set(value) - RESIDENTIAL_SUFFIXES)
+        if bad:
+            raise ValueError(
+                f"street suffixes must be residential ({sorted(RESIDENTIAL_SUFFIXES)}): {bad}"
+            )
+        return value
+
+    @field_validator("unit_formats")
+    @classmethod
+    def _unit_formats(cls, value: tuple[str, ...]) -> tuple[str, ...]:
+        bad = [f for f in value if "{n}" not in f]
+        if bad:
+            raise ValueError(f"unit formats need a {{n}} placeholder: {bad}")
         return value
 
 
-class AmountSpec(_Frozen):
-    role: AmountRole
-    label: str = Field(min_length=1)
-    range: MoneyRange
+class NameSource(_Frozen):
+    """Where recipient names come from. ``lists`` sources use curated name lists, for
+    cultures Faker covers badly (vi_VN returns English first names) or not at all (Haiti)."""
+
+    kind: Literal["faker", "faker_romanized", "lists"]
+    locale: str = Field(pattern=r"^[a-z]{2}_[A-Z]{2}$")
+    weight: float = Field(gt=0)
+    given: tuple[str, ...] = ()
+    family: tuple[str, ...] = ()
+
+    @model_validator(mode="after")
+    def _lists_only_for_lists(self) -> Self:
+        if (self.kind == "lists") != bool(self.given and self.family):
+            raise ValueError("'lists' sources need given and family names; Faker sources none")
+        return self
+
+
+class PremiumTier(_Frozen):
+    """Premium for incomes below ``below_income_ratio`` * the income limit."""
+
+    below_income_ratio: Decimal = Field(gt=0, le=1)
+    premium: Decimal = Field(ge=0, decimal_places=2)
+
+
+class HouseholdSpec(_Frozen):
+    """Household size, income limit, income and premium are generated together.
+
+    limit = base + per_additional_person * (size - 1); income is a fraction of the limit
+    (always below it); the premium is the first tier whose ratio exceeds income / limit.
+    """
+
+    size: IntRange
+    income_limit_base: Decimal = Field(gt=0, decimal_places=2)
+    income_limit_per_additional_person: Decimal = Field(ge=0, decimal_places=2)
+    income_fraction_of_limit: FractionRange
+    premium_tiers: tuple[PremiumTier, ...] = Field(min_length=1)
+    labels: dict[AmountRole, str]
+
+    @model_validator(mode="after")
+    def _tiers_and_labels(self) -> Self:
+        if self.size.min < 1:
+            raise ValueError("household size starts at 1")
+        ratios = [t.below_income_ratio for t in self.premium_tiers]
+        if ratios != sorted(set(ratios)):
+            raise ValueError("premium tiers must have strictly increasing income ratios")
+        if ratios[-1] != 1:
+            raise ValueError("the last premium tier must cover incomes up to the limit (1.00)")
+        if self.premium_tiers[0].premium != 0:
+            raise ValueError("the lowest premium tier must be $0.00")
+        premiums = [t.premium for t in self.premium_tiers]
+        if premiums != sorted(premiums):
+            raise ValueError("premiums must not decrease as income rises")
+        missing = {"monthly_income_on_file", "monthly_income_limit", "monthly_premium"} - set(
+            self.labels
+        )
+        if missing:
+            raise ValueError(f"missing amount labels: {sorted(missing)}")
+        return self
 
 
 class RequestedDocumentsSpec(_Frozen):
@@ -182,7 +265,9 @@ class NoticeTypeConfig(_Frozen):
     reference_id: IdFormat
     form_number: str = Field(min_length=1)
     requested_documents: RequestedDocumentsSpec
-    amounts: tuple[AmountSpec, ...] = ()
+    household: HouseholdSpec
+    postmarked_by_probability: float = Field(ge=0, le=1)
+    item_deadline_gap_days: IntRange
 
     @model_validator(mode="after")
     def _dates_cannot_collide(self) -> Self:
@@ -198,6 +283,16 @@ class NoticeTypeConfig(_Frozen):
             )
         if self.coverage_end_months_after_deadline.min < 1:
             raise ValueError("coverage_end_months_after_deadline.min must be at least 1")
+        if self.item_deadline_gap_days.min < 1:
+            raise ValueError("item_deadline_gap_days.min must be at least 1")
+        latest_item = latest_deadline + (self.requested_documents.count.max - 1) * (
+            self.item_deadline_gap_days.max + MAX_WEEKEND_SHIFT_DAYS
+        )
+        if self.hearing_request_days <= latest_item:
+            raise ValueError(
+                "hearing_request_days must exceed the latest possible item deadline "
+                f"({latest_item} days), or the two could coincide"
+            )
         return self
 
 
@@ -206,6 +301,7 @@ class DataConfig(_Frozen):
     render: RenderSettings
     dates: DateWindow
     jurisdiction: Jurisdiction
+    recipient_names: tuple[NameSource, ...] = Field(min_length=1)
     notice_types: dict[str, NoticeTypeConfig] = Field(min_length=1)
 
     @field_validator("templates_dir", mode="after")
@@ -241,6 +337,8 @@ class LayoutConfig(_Frozen):
     phone_format: PhoneFormat
     ssn_display: SsnDisplay
     inspired_by: str = Field(min_length=1)
+    # Each requested item gets its own due date (role item_deadline); at least two items.
+    staggered_deadlines: StrictBool = False
 
 
 def load_data_config(path: Path | None = None, *, root: Path | None = None) -> DataConfig:

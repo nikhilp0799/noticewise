@@ -85,3 +85,27 @@ downloads, so the URLs may need a browser.
 - **Difference:** the source is a claims summary. We keep the two-column first page and the
   rights page with its boxed deadline, and replace the claims table with the
   document request.
+
+### `layout_f_staggered_table`: action table with a due date per item (style D, variant)
+
+- **Source:** the same CMS / Health Insurance Marketplace warning notice as
+  `layout_d_action_table`. Its table gives every row its own "submit by" date.
+- **Structure borrowed:**
+  - one table row per item, with a due-date column whose dates differ from row to row;
+  - a summary line ahead of the table that states the first due date.
+- **Difference:** the rows are renewal documents (2 to 4), each with its own deadline. The
+  earliest is also printed as the response deadline. A second page carries the information
+  used, contacts and the shared boilerplate.
+
+## Shared boilerplate (`_shared/boilerplate.html.j2`)
+
+Every layout now prints a nondiscrimination statement, a rights paragraph and a block of
+language-assistance taglines.
+
+- **Inspiration:** their presence and structure follow the general shape of the
+  nondiscrimination notices and taglines that U.S. health-coverage notices carry: a short
+  rights statement, a contact number with TTY, and one line per language with a phone
+  number.
+- **Wording:** all of it, including the Spanish, Haitian Creole, Portuguese, Vietnamese,
+  Chinese and Arabic taglines, was written for this project. No agency text was copied.
+- **Caveat:** the translations have not been reviewed by native speakers.

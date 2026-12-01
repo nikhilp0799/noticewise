@@ -18,3 +18,10 @@ ol { margin: 0 0 6pt; padding-left: 16pt; }
 footer { border-top: 0.75pt solid #999; margin-top: 12pt; padding-top: 5pt; font-family: "NW Sans";
          font-size: 8.5pt; display: flex; justify-content: space-between; }
 .pageno { white-space: nowrap; padding-left: 12pt; }
+.p2head { display: flex; justify-content: space-between; font-family: "NW Sans"; font-size: 8.5pt;
+          color: #1d3f6e; border-bottom: 1.5pt solid #1d3f6e; padding-bottom: 4pt; margin-bottom: 6pt; }
+.used { border-collapse: collapse; font-size: 10pt; margin-bottom: 6pt; }
+.used td { padding: 2pt 18pt 2pt 0; border-bottom: 0.5pt solid #ccc; }
+.small { font-size: 9pt; }
+.nw-nondiscrimination, .nw-rights { font-size: 9pt; margin-top: 10pt; }
+.nw-taglines { font-family: "NW Sans"; font-size: 8pt; margin-top: 14pt; }

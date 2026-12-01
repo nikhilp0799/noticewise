@@ -18,3 +18,6 @@ table { width: 100%; border-collapse: collapse; }
 .dates td { padding: 4pt; border-bottom: 0.5pt solid #9db; }
 .contact { margin-top: 14pt; background: #f1f6f4; border-left: 3pt solid #0f5c4d; padding: 6pt 8pt; }
 footer { display: flex; justify-content: space-between; font-size: 8pt; color: #444; margin-top: 12pt; }
+.small-band { padding: 4pt 9pt; margin-bottom: 8pt; }
+.nw-rights, .nw-nondiscrimination { font-size: 8.5pt; margin-top: 10pt; }
+.nw-taglines { font-size: 7.5pt; margin-top: 12pt; }

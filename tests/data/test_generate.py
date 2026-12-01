@@ -63,7 +63,7 @@ def test_manifest(data_cfg: DataConfig, session_run: RunResult) -> None:
     assert sum(t["count"] for t in manifest["templates"].values()) == manifest["counts"]["notices"]
     assert set(manifest["libraries"]) >= {"python", "weasyprint", "pymupdf", "faker", "jinja2"}
     assert manifest["libraries"]["weasyprint"] == "70.0"
-    assert len(manifest["fonts_sha256"]) == 6
+    assert len(manifest["fonts_sha256"]) == 9  # 4 families x 2 weights + CJK subset
     assert all(len(t["version"]) == 64 for t in manifest["templates"].values())
 
 

@@ -1,4 +1,5 @@
 {% extends "_shared/base.html.j2" %}
+{% from "_shared/boilerplate.html.j2" import nondiscrimination, rights, taglines with context %}
 {% block content %}
 <div class="page">
   <div class="band">
@@ -20,11 +21,11 @@
   </section>
 
   <h1>We need documents to renew your {{ f("program_name") }}</h1>
-  <p>To keep your coverage without a gap, send us each item in the table below by the date shown
-  next to it.</p>
+  <p>To keep your coverage without a gap, send us each item in the table below.
+  {% if deadline_type == "postmarked_by" %}Items you mail must be postmarked by the date shown next to them.{% else %}We must receive each item by the date shown next to it.{% endif %}</p>
 
   <table class="action">
-    <thead><tr><th class="n">#</th><th>What we need from you</th><th class="due">Send it by</th></tr></thead>
+    <thead><tr><th class="n">#</th><th>What we need from you</th><th class="due">{% if deadline_type == "postmarked_by" %}Postmark by{% else %}We must receive it by{% endif %}</th></tr></thead>
     <tbody>
     {% for k in requested_documents %}
       <tr><td class="n">{{ loop.index }}</td><td>{{ f(k) }}</td><td class="due">{{ f("response_deadline") }}</td></tr>
@@ -34,18 +35,28 @@
 
   <h2>Other dates in this notice</h2>
   <table class="dates">
-    <tr><td>Your coverage ends on this date if we do not receive the items above</td><td class="due">{{ f("coverage_end_date") }}</td></tr>
+    <tr><td>Your coverage ends on this date if the items above are not sent in time</td><td class="due">{{ f("coverage_end_date") }}</td></tr>
     <tr><td>Last day to ask for a fair hearing if you disagree with a decision</td><td class="due">{{ f("hearing_request_deadline") }}</td></tr>
-  </table>
-
-  <h2>Information we used</h2>
-  <table class="dates">
-    {% for k in amounts %}<tr><td>{{ label(k) }}</td><td class="due">{{ f(k) }}</td></tr>{% endfor %}
   </table>
 
   <div class="contact">
     <b>Need help?</b> Call {{ f("office_phone") }} (TTY {{ f("tty_phone") }}) or visit the office listed at the top of this notice.
   </div>
   <footer><span>Prepared {{ f("printed_date") }}</span><span>{{ page_label(1) }}</span></footer>
+</div>
+
+<div class="page">
+  <div class="band small-band">
+    <div class="agency-name">{{ agency_name }}</div>
+    <div class="band-right">{{ page_label(2) }}</div>
+  </div>
+  <h2>Information we used</h2>
+  <table class="dates">
+    <tr><td>Household size</td><td class="due">{{ f("household_size") }}</td></tr>
+    {% for k in amounts %}<tr><td>{{ label(k) }}</td><td class="due">{{ f(k) }}</td></tr>{% endfor %}
+  </table>
+  {{ rights() }}
+  {{ nondiscrimination() }}
+  {{ taglines() }}
 </div>
 {% endblock %}

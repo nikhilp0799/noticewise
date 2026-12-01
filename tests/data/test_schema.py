@@ -41,6 +41,7 @@ def valid_notice() -> dict[str, Any]:
             "ssn": _field("XXX-XX-5678", "912-34-5678"),
         },
         "fields": {
+            "deadline_type": "received_by",
             "dates": [
                 _field("November 2, 2026", "2026-11-02", role="notice_date"),
                 _field("November 30, 2026", "2026-11-30", role="response_deadline"),
@@ -53,7 +54,9 @@ def valid_notice() -> dict[str, Any]:
             ],
             "amounts": [
                 _field("$2,310.47", "2310.47", role="monthly_income_on_file", label="Income"),
+                _field("$2,810.00", "2810.00", role="monthly_income_limit", label="Limit"),
             ],
+            "quantities": [_field("3 people", 3, role="household_size")],
             "phones": [_field("(617) 555-0142", "+16175550142", role="office_phone")],
             "texts": [
                 _field(
@@ -77,7 +80,9 @@ def test_valid_notice_round_trips() -> None:
     assert again == notice
     assert notice.fields.response_deadline.text == "November 30, 2026"
     assert notice.fields.id("case_number") is not None
-    assert len(list(notice.iter_fields())) == 14
+    assert len(list(notice.iter_fields())) == 16
+    assert notice.fields.quantity("household_size") is not None
+    assert notice.fields.deadline_type == "received_by"
 
 
 def _set(path: str, value: Any) -> Callable[[dict[str, Any]], None]:
@@ -148,6 +153,32 @@ DATES = "fields.dates"
         (_set("fields.amounts.0.value", "-1.00"), "greater than or equal to 0"),
         (_set("fields.phones.0.value", "+16175550242"), "fictional 555-01xx"),
         (_set("fields.phones.0.text", "(617) 555-0143"), "does not equal"),
+        (_set("fields.deadline_type", "mailed_by"), "'received_by' or 'postmarked_by'"),
+        (_set("fields.amounts.1.value", "2310.47"), "does not equal"),
+        (
+            _set(
+                "fields.amounts.1",
+                _field("$2,000.00", "2000.00", role="monthly_income_limit", label="L"),
+            ),
+            "must be below the income limit",
+        ),
+        (_set("fields.quantities.0.value", 4), "does not equal"),
+        (
+            _set("fields.quantities.0", _field("1 people", 1, role="household_size")),
+            "does not equal",
+        ),
+        (
+            _set("fields.quantities.0", _field("0 people", 0, role="household_size")),
+            "greater than or equal to 1",
+        ),
+        (
+            _append(DATES, _field("December 1, 2026", "2026-12-01", role="item_deadline")),
+            "item is required for role 'item_deadline'",
+        ),
+        (
+            _append(DATES, _field("December 1, 2026", "2026-12-01", role="printed_date", item=0)),
+            "item is required for role 'item_deadline' and only for it",
+        ),
         (_set("recipient.ssn.value", "899-34-5678"), "area 900-999 and group 01-49"),
         (_set("recipient.ssn.value", "912-50-5678"), "area 900-999 and group 01-49"),
         (_set("recipient.ssn.value", "912-34-0000"), "area 900-999 and group 01-49"),
@@ -200,3 +231,62 @@ def test_bbox_is_frozen() -> None:
     box = BBox(page=0, occurrence=0, x0=1, y0=1, x1=2, y1=2)
     with pytest.raises(ValidationError, match="frozen"):
         box.x0 = 0  # type: ignore[misc]
+
+
+def _with_items(*items: tuple[str, str, int]) -> dict[str, Any]:
+    record = valid_notice()
+    record["fields"]["requested_documents"].append(
+        _field("A utility bill", "A utility bill", kind="proof_of_address")
+    )
+    record["fields"]["dates"].extend(
+        _field(text, value, role="item_deadline", item=item) for text, value, item in items
+    )
+    return record
+
+
+def test_item_deadlines_earliest_is_the_response_deadline() -> None:
+    record = _with_items(
+        ("November 30, 2026", "2026-11-30", 0), ("December 9, 2026", "2026-12-09", 1)
+    )
+    notice = Notice.model_validate(record)
+    items = [d for d in notice.fields.dates if d.role == "item_deadline"]
+    assert [(d.item, d.value.isoformat()) for d in items] == [(0, "2026-11-30"), (1, "2026-12-09")]
+
+
+@pytest.mark.parametrize(
+    ("items", "message"),
+    [
+        (
+            (("December 2, 2026", "2026-12-02", 0), ("December 9, 2026", "2026-12-09", 1)),
+            "earliest item deadline",
+        ),
+        (
+            (("November 30, 2026", "2026-11-30", 0), ("November 30, 2026", "2026-11-30", 1)),
+            "all be different dates",
+        ),
+        (
+            (("November 30, 2026", "2026-11-30", 0), ("December 9, 2026", "2026-12-09", 0)),
+            "repeat a document index",
+        ),
+        (
+            (("November 30, 2026", "2026-11-30", 0), ("December 9, 2026", "2026-12-09", 5)),
+            "do not match the documents",
+        ),
+        (
+            (("November 30, 2026", "2026-11-30", 0), ("December 31, 2026", "2026-12-31", 1)),
+            "collides with an item deadline",
+        ),
+    ],
+)
+def test_item_deadline_rules(items: tuple[tuple[str, str, int], ...], message: str) -> None:
+    with pytest.raises(ValidationError, match=message):
+        Notice.model_validate(_with_items(*items))
+
+
+def test_language_line_phone_role() -> None:
+    record = valid_notice()
+    record["fields"]["phones"].append(
+        _field("(617) 555-0199", "+16175550199", role="language_line_phone")
+    )
+    notice = Notice.model_validate(record)
+    assert {p.role for p in notice.fields.phones} == {"office_phone", "language_line_phone"}

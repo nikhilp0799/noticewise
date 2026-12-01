@@ -32,7 +32,43 @@ jurisdiction:
     - Ivesport
     - Juniper Flats
   zip_range: { min: 100, max: 499 }   # printed as 00100-00499, never assigned
-  area_codes: [207, 315, 413, 505, 608, 717, 802, 919]
+  # The invented state has three area codes. An office's main and TTY numbers share one.
+  area_codes: [207, 413, 802]
+  # Streets: curated names with residential suffixes only.
+  street_names: [Maple, Oak, Cedar, Elm, Pine, Walnut, Chestnut, Birch, Willow, Hickory,
+                 Spruce, Laurel, Magnolia, Juniper, Sycamore, Aspen, Lincoln, Franklin,
+                 Jefferson, Madison, Adams, Monroe, Park, Lake, Hill, River, Church, Mill,
+                 School, Spring, Center, Highland, Ridge, Meadow, Orchard, Forest, Prospect,
+                 Union, Pleasant, Sunset, Harbor, Brook, Valley, Garden, Liberty, Summit]
+  street_suffixes: [St, Ave, Rd, Ln, Ct, Dr, Pl, Way]
+  unit_formats: ["Apt {n}", "Apt {n}{letter}", "Unit {n}"]
+  unit_probability: 0.25
+
+# Recipient names. Weights are relative. Faker vi_VN returns English first names ("John
+# Hoàng") and Faker has no Haitian locale, so those two use curated lists.
+recipient_names:
+  - { kind: faker, locale: en_US, weight: 30 }
+  - { kind: faker, locale: es_MX, weight: 20 }
+  - { kind: faker, locale: pt_BR, weight: 8 }
+  - { kind: faker, locale: fr_FR, weight: 6 }
+  - { kind: faker_romanized, locale: zh_CN, weight: 10 }
+  - kind: lists
+    locale: vi_VN
+    weight: 12
+    given: [An, Bình, Châu, Dũng, Đạt, Giang, Hà, Hải, Hạnh, Hiếu, Hoa, Hùng, Hương, Khánh,
+            Lan, Linh, Long, Mai, Minh, Ngọc, Nhung, Phong, Phương, Quân, Quỳnh, Sơn, Tâm,
+            Thảo, Thủy, Trang, Trung, Tuấn, Tú, Uyên, Việt, Vy, Xuân, Yến]
+    family: [Nguyễn, Trần, Lê, Phạm, Hoàng, Huỳnh, Phan, Vũ, Võ, Đặng, Bùi, Đỗ, Hồ, Ngô,
+             Dương, Lý]
+  - kind: lists
+    locale: ht_HT
+    weight: 14
+    given: [Wilner, Jean-Robert, Marie-Ange, Fabienne, Rose-Carline, Kervens, Widline, Ketly,
+            Jacqueline, Mackenson, Nadège, Ronald, Guerline, Woodly, Dieula, Frantz, Josué,
+            Stéphanie, Lovely, Emmanuela]
+    family: [Jean-Baptiste, Pierre-Louis, Joseph, Desrosiers, Dorvilien, Bélizaire, Étienne,
+             Saint-Fort, Charles, Louis-Jean, Augustin, Théodore, Célestin, Jean-Louis,
+             Exantus, Fils-Aimé]
 
 notice_types:
   coverage_renewal_request:
@@ -76,13 +112,22 @@ notice_types:
           - A copy of the front and back of any other health insurance card
         proof_of_expenses:
           - Receipts for child care you paid in the last month
-    amounts:
-      - role: monthly_income_on_file
-        label: Monthly household income we have on file
-        range: { min: 800.00, max: 6500.00, whole_dollars: false }
-      - role: monthly_income_limit
-        label: Income limit for your household size
-        range: { min: 1500.00, max: 7500.00, whole_dollars: true }
-      - role: monthly_premium
-        label: Your monthly premium
-        range: { min: 0.00, max: 150.00, whole_dollars: true }
+    # Household size, income limit, income and premium are drawn together (see
+    # noticewise.data.consistency). Monthly amounts, invented for the State of Westmark.
+    household:
+      size: { min: 1, max: 6 }
+      income_limit_base: 1650.00
+      income_limit_per_additional_person: 580.00
+      income_fraction_of_limit: { min: 0.20, max: 0.97 }
+      premium_tiers:                       # first tier whose ratio is above income / limit
+        - { below_income_ratio: 0.50, premium: 0.00 }
+        - { below_income_ratio: 0.65, premium: 15.00 }
+        - { below_income_ratio: 0.80, premium: 35.00 }
+        - { below_income_ratio: 0.90, premium: 60.00 }
+        - { below_income_ratio: 1.00, premium: 90.00 }
+      labels:
+        monthly_income_on_file: Monthly household income we have on file
+        monthly_income_limit: Income limit for your household size
+        monthly_premium: Your monthly premium
+    postmarked_by_probability: 0.35        # else "received by"
+    item_deadline_gap_days: { min: 5, max: 14 }   # staggered layouts: days between items

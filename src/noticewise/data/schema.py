@@ -42,16 +42,21 @@ DateRole = Literal[
     "notice_date",
     "printed_date",
     "date_of_birth",
+    "item_deadline",
 ]
 IdRole = Literal["case_number", "reference_id", "form_number", "page_number"]
 AmountRole = Literal["monthly_income_on_file", "monthly_income_limit", "monthly_premium"]
-PhoneRole = Literal["office_phone", "tty_phone"]
+PhoneRole = Literal["office_phone", "tty_phone", "language_line_phone"]
+QuantityRole = Literal["household_size"]
+DeadlineType = Literal["received_by", "postmarked_by"]
 TextRole = Literal[
     "office_name", "program_name", "office_address_line", "recipient_name", "address_line"
 ]
 
 # Roles that may appear more than once in a notice; every other role appears at most once.
-REPEATABLE_ROLES: Final = frozenset({"page_number", "address_line", "office_address_line"})
+REPEATABLE_ROLES: Final = frozenset(
+    {"page_number", "address_line", "office_address_line", "item_deadline"}
+)
 # Roles every notice must contain exactly once.
 REQUIRED_DATE_ROLES: Final = ("response_deadline", "notice_date")
 REQUIRED_ID_ROLES: Final = ("case_number",)
@@ -64,6 +69,7 @@ SSN_RE: Final = re.compile(r"^9\d{2}-(?:0[1-9]|[1-4]\d)-(?!0000)\d{4}$")
 FICTIONAL_PHONE_RE: Final = re.compile(r"^\+1[2-9]\d{2}55501\d{2}$")
 PAGE_LABEL_RE: Final = re.compile(r"^Page (\d+) of (\d+)$")
 PAGE_VALUE_RE: Final = re.compile(r"^(\d+)/(\d+)$")
+HOUSEHOLD_RE: Final = re.compile(r"^(\d+) (person|people)$")
 NOTICE_ID_RE: Final = r"^s\d+-\d{6}$"
 SLUG_RE: Final = r"^[a-z][a-z0-9_]*$"
 
@@ -115,11 +121,15 @@ class _Located(_Frozen):
 class DateField(_Located):
     role: DateRole
     value: date
+    # For role "item_deadline": index of the requested document this date belongs to.
+    item: int | None = Field(default=None, ge=0)
 
     @model_validator(mode="after")
     def _text_encodes_value(self) -> Self:
         if parse_date(self.text) != self.value:
             raise ValueError(f"printed date {self.text!r} does not equal {self.value}")
+        if (self.role == "item_deadline") != (self.item is not None):
+            raise ValueError("item is required for role 'item_deadline' and only for it")
         return self
 
 
@@ -151,6 +161,18 @@ class MoneyField(_Located):
     def _text_encodes_value(self) -> Self:
         if parse_money(self.text) != self.value:
             raise ValueError(f"printed amount {self.text!r} does not equal {self.value}")
+        return self
+
+
+class QuantityField(_Located):
+    role: QuantityRole
+    value: int = Field(ge=1)
+
+    @model_validator(mode="after")
+    def _text_encodes_value(self) -> Self:
+        match = HOUSEHOLD_RE.match(self.text)
+        if not match or int(match[1]) != self.value or (match[2] == "person") != (self.value == 1):
+            raise ValueError(f"printed household size {self.text!r} does not equal {self.value}")
         return self
 
 
@@ -227,9 +249,14 @@ def _check_roles(kind: str, roles: list[str], required: tuple[str, ...]) -> None
 
 
 class NoticeFields(_Frozen):
+    # How the response deadline is worded: the agency must *receive* the items by the date,
+    # or the envelope must be *postmarked* by it. Not a printed field: it is the meaning of
+    # the wording around the deadline.
+    deadline_type: DeadlineType
     dates: tuple[DateField, ...]
     ids: tuple[IdField, ...]
     amounts: tuple[MoneyField, ...] = ()
+    quantities: tuple[QuantityField, ...] = ()
     phones: tuple[PhoneField, ...]
     texts: tuple[TextField, ...]
     requested_documents: tuple[RequestedDocument, ...] = Field(min_length=1)
@@ -239,6 +266,7 @@ class NoticeFields(_Frozen):
         _check_roles("date", [f.role for f in self.dates], REQUIRED_DATE_ROLES)
         _check_roles("id", [f.role for f in self.ids], REQUIRED_ID_ROLES)
         _check_roles("amount", [f.role for f in self.amounts], ())
+        _check_roles("quantity", [f.role for f in self.quantities], ())
         _check_roles("phone", [f.role for f in self.phones], REQUIRED_PHONE_ROLES)
         _check_roles("text", [f.role for f in self.texts], REQUIRED_TEXT_ROLES)
         if any(f.role in ("recipient_name", "address_line") for f in self.texts):
@@ -249,15 +277,49 @@ class NoticeFields(_Frozen):
             raise ValueError("response_deadline and notice_date are required")
         if deadline.value <= notice_date.value:
             raise ValueError("response_deadline must be after notice_date")
+        items = [d for d in self.dates if d.role == "item_deadline"]
         for other in self.dates:
-            if other.role == "response_deadline":
+            if other.role in ("response_deadline", "item_deadline"):
                 continue
             if other.value == deadline.value or other.text == deadline.text:
                 raise ValueError(
                     f"{other.role} ({other.text}) must differ from response_deadline "
                     f"({deadline.text}) so the target date is unambiguous"
                 )
+            if any(other.value == item.value for item in items):
+                raise ValueError(f"{other.role} ({other.text}) collides with an item deadline")
+        if items:
+            self._check_item_deadlines(items, deadline)
+        self._check_amounts()
         return self
+
+    def _check_item_deadlines(self, items: list[DateField], deadline: DateField) -> None:
+        indexes = [item.item for item in items]
+        if len(set(indexes)) != len(indexes):
+            raise ValueError(f"item deadlines repeat a document index: {indexes}")
+        if any(i is None or i >= len(self.requested_documents) for i in indexes):
+            raise ValueError(f"item deadline indexes {indexes} do not match the documents")
+        values = [item.value for item in items]
+        if len(set(values)) != len(values):
+            raise ValueError("item deadlines must all be different dates")
+        if min(values) != deadline.value:
+            raise ValueError(
+                f"response_deadline ({deadline.text}) must be the earliest item deadline"
+            )
+
+    def _check_amounts(self) -> None:
+        income = self.amount("monthly_income_on_file")
+        limit = self.amount("monthly_income_limit")
+        if income is not None and limit is not None and income.value >= limit.value:
+            raise ValueError(
+                f"income on file ({income.text}) must be below the income limit ({limit.text})"
+            )
+
+    def amount(self, role: AmountRole) -> MoneyField | None:
+        return next((f for f in self.amounts if f.role == role), None)
+
+    def quantity(self, role: QuantityRole) -> QuantityField | None:
+        return next((f for f in self.quantities if f.role == role), None)
 
     def date(self, role: DateRole) -> DateField | None:
         return next((f for f in self.dates if f.role == role), None)
@@ -273,7 +335,16 @@ class NoticeFields(_Frozen):
         return found
 
 
-AnyField = DateField | IdField | MoneyField | PhoneField | SSNField | TextField | RequestedDocument
+AnyField = (
+    DateField
+    | IdField
+    | MoneyField
+    | QuantityField
+    | PhoneField
+    | SSNField
+    | TextField
+    | RequestedDocument
+)
 
 
 class Notice(_Frozen):
@@ -302,6 +373,7 @@ class Notice(_Frozen):
         yield from f.dates
         yield from f.ids
         yield from f.amounts
+        yield from f.quantities
         yield from f.phones
         yield from f.texts
         yield from f.requested_documents

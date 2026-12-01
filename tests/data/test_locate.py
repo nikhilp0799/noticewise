@@ -24,7 +24,8 @@ TOLERANCE = 3.0
 def _html(body: str) -> str:
     return f"""<!DOCTYPE html><html><head><meta charset="utf-8">
 <style>
-@font-face {{ font-family: "NW Sans"; src: url("_fonts/ptsans/PT_Sans-Web-Regular.ttf"); }}
+@font-face {{ font-family: "NW Sans"; src: url("_fonts/bevietnampro/BeVietnamPro-Regular.ttf"); }}
+@font-face {{ font-family: "NW Arabic"; src: url("_fonts/tajawal/Tajawal-Regular.ttf"); }}
 @page {{ size: letter; margin: 54pt; }}
 html {{ font-family: "NW Sans"; font-size: 11pt; }}
 * {{ font-variant-ligatures: none; }}
@@ -152,3 +153,25 @@ def test_render_pdf_is_deterministic(tmp_path: Path) -> None:
     assert first == second
     assert first != other_id  # the identifier seed reaches the PDF /ID
     (tmp_path / "x.pdf").write_bytes(first)
+
+
+def test_phone_beside_right_to_left_text_on_the_same_baseline() -> None:
+    """MuPDF merges everything on one baseline into a line in drawing order; next to Arabic
+    text, a phone number's "(" and the space before it are drawn out of place. Lines with
+    right-to-left text are read by position, so the number is found exactly once."""
+    arabic = "اتصل على الرقم " * 6
+    phone = "(802) 555-0147"
+    body = (
+        '<table style="width: 100%"><tr>'
+        f'<td dir="rtl" style="font-family: \'NW Arabic\'">{arabic}</td>'
+        '<td style="width: 1%; vertical-align: bottom">'
+        f"{_span('language_line_phone', 0, phone)}</td>"
+        "</tr></table>"
+    )
+    pdf, anchors = _render(body)
+    with open_pdf(pdf) as doc:
+        boxes = locate_fields(doc, anchors, {"language_line_phone": phone}, TOLERANCE)[
+            "language_line_phone"
+        ]
+        assert len(boxes) == 1
+        assert text_in_rect(doc[0], boxes[0].rect) == phone

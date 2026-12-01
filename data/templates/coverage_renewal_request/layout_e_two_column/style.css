@@ -28,3 +28,5 @@ td { border-bottom: 0.5pt solid #bba; padding: 3pt 2pt; }
 .deadline-box .lbl { font-size: 9pt; }
 .deadline-box .big { font-size: 16pt; font-weight: bold; margin-top: 4pt; }
 footer { margin-top: 18pt; font-size: 8.5pt; color: #444; }
+.nw-rights, .nw-nondiscrimination { font-size: 9pt; margin-top: 12pt; }
+.nw-taglines { font-family: "NW Sans"; font-size: 7.5pt; margin-top: 14pt; }

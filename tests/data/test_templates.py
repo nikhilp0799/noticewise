@@ -7,10 +7,17 @@ from __future__ import annotations
 
 import re
 from collections import Counter, defaultdict
+from dataclasses import replace
+from pathlib import Path
+
+import pytest
 
 from noticewise.data.config import DataConfig, discover_layouts, load_layout_config
-from noticewise.data.generate import RunResult
+from noticewise.data.consistency import ConsistencyError, check_notice
+from noticewise.data.fakes import NoticeValues, derive_seed, draw_values
+from noticewise.data.generate import RunResult, generate_notice, load_layouts
 from noticewise.data.locate import open_pdf, page_rawdict, text_in_rect
+from noticewise.data.render import make_environment
 from noticewise.data.schema import Notice
 from tests.data.conftest import SESSION_RUN_N
 
@@ -92,7 +99,7 @@ def test_other_dates_never_equal_the_response_deadline(session_notices: list[Not
     for notice in session_notices:
         deadline = notice.fields.response_deadline
         for other in notice.fields.dates:
-            if other.role != "response_deadline":
+            if other.role not in ("response_deadline", "item_deadline"):
                 assert other.value != deadline.value
                 assert other.text != deadline.text
 
@@ -121,3 +128,133 @@ def test_every_ssn_shaped_string_in_every_pdf_is_never_issued(
     for notice in session_notices:
         if notice.recipient.ssn is not None:
             assert 900 <= int(notice.recipient.ssn.value[:3]) <= 999
+
+
+def test_every_notice_is_internally_consistent(
+    data_cfg: DataConfig, session_notices: list[Notice]
+) -> None:
+    household = data_cfg.notice_types[CRR].household
+    for notice in session_notices:
+        check_notice(notice, household)  # raises ConsistencyError on any contradiction
+        fields = notice.fields
+        size = fields.quantity("household_size")
+        income = fields.amount("monthly_income_on_file")
+        limit = fields.amount("monthly_income_limit")
+        assert size is not None
+        assert income is not None
+        assert limit is not None
+        assert income.value < limit.value
+
+
+def test_consistency_check_rejects_a_contradiction(
+    data_cfg: DataConfig, session_notices: list[Notice]
+) -> None:
+    household = data_cfg.notice_types[CRR].household
+    notice = session_notices[0]
+    data = notice.model_dump(mode="json")
+    size = data["fields"]["quantities"][0]
+    bigger = size["value"] % 6 + 1
+    size.update(value=bigger, text=f"{bigger} {'person' if bigger == 1 else 'people'}")
+    tampered = Notice.model_validate(data)
+    with pytest.raises(ConsistencyError, match="does not match a household"):
+        check_notice(tampered, household)
+    data = notice.model_dump(mode="json")
+    premium = next(a for a in data["fields"]["amounts"] if a["role"] == "monthly_premium")
+    premium.update(value="999.00", text="$999.00")
+    with pytest.raises(ConsistencyError, match="premium"):
+        check_notice(Notice.model_validate(data), household)
+
+
+def test_deadline_wording_matches_deadline_type(
+    session_run: RunResult, session_notices: list[Notice]
+) -> None:
+    types = {n.fields.deadline_type for n in session_notices}
+    for notice in session_notices:
+        text = _pdf_text(session_run, notice).lower()
+        if notice.fields.deadline_type == "postmarked_by":
+            assert "postmark" in text, notice.notice_id
+        else:
+            assert "postmark" not in text, notice.notice_id
+    assert types == {"received_by", "postmarked_by"}
+
+
+def test_staggered_layout_records_every_item_deadline(session_notices: list[Notice]) -> None:
+    staggered = [n for n in session_notices if n.template_id.endswith("layout_f_staggered_table")]
+    assert staggered
+    for notice in staggered:
+        items = [d for d in notice.fields.dates if d.role == "item_deadline"]
+        documents = notice.fields.requested_documents
+        assert len(documents) >= 2
+        assert sorted(d.item for d in items if d.item is not None) == list(range(len(documents)))
+        assert len({d.value for d in items}) == len(items)
+        assert min(d.value for d in items) == notice.fields.response_deadline.value
+    others = [n for n in session_notices if n not in staggered]
+    assert all(d.role != "item_deadline" for n in others for d in n.fields.dates)
+
+
+def test_boilerplate_prints_the_language_line_once_per_tagline(
+    session_notices: list[Notice],
+) -> None:
+    for notice in session_notices:
+        phones = {p.role: p for p in notice.fields.phones}
+        line = phones["language_line_phone"]
+        assert len({b.occurrence for b in line.boxes}) == 7  # English + six languages
+        assert phones["office_phone"].value[:5] == phones["tty_phone"].value[:5]
+        assert len({p.value for p in phones.values()}) == 3
+
+
+def _worst_case(cfg: DataConfig, staggered: bool) -> NoticeValues:
+    """Draw values with the most content (4 documents, a unit line), then make every
+    long field as long as the config allows: longest wordings, town, name and street."""
+    spec = cfg.notice_types[CRR]
+    jur = cfg.jurisdiction
+    for index in range(2000):
+        values = draw_values(derive_seed(99, index), cfg, CRR, staggered=staggered)
+        if (
+            len(values.requested_documents) == spec.requested_documents.count.max
+            and len(values.address_lines) == 3
+        ):
+            break
+    else:  # pragma: no cover - 2000 draws always contain such a notice
+        raise AssertionError("no worst-case draw found")
+    longest_docs = tuple(
+        replace(doc, text=max(spec.requested_documents.kinds[doc.kind], key=len))
+        for doc in values.requested_documents
+    )
+    town = max(jur.towns, key=len)
+    names = [n for s in cfg.recipient_names for n in (*s.given, *s.family)]
+    long_name = f"{max(names, key=len)} {max(names, key=len)}"
+    street = f"9999 {max(jur.street_names, key=len)} {max(jur.street_suffixes, key=len)}"
+    return replace(
+        values,
+        recipient_name=long_name,
+        requested_documents=longest_docs,
+        address_lines=(street, "Apt 40D", f"{town}, {jur.state_code} 00499"),
+        office_name=f"{town} Benefits Office",
+        office_address=(street, f"{town}, {jur.state_code} 00499"),
+    )
+
+
+@pytest.mark.parametrize(
+    "layout_id",
+    [
+        "layout_a_letter",
+        "layout_b_summary_box",
+        "layout_c_prefilled_form",
+        "layout_d_action_table",
+        "layout_e_two_column",
+        "layout_f_staggered_table",
+    ],
+)
+def test_worst_case_content_fits_the_declared_pages(
+    data_cfg: DataConfig, layout_id: str, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    layout = next(x for x in load_layouts(data_cfg, [CRR])[CRR] if x.layout_id == layout_id)
+    worst = _worst_case(data_cfg, layout.config.staggered_deadlines)
+    monkeypatch.setattr("noticewise.data.generate.draw_values", lambda *_args, **_kwargs: worst)
+    generated = generate_notice(
+        data_cfg, make_environment(data_cfg.templates_dir), layout, run_seed=0, index=0
+    )
+    assert generated.notice.page_count == layout.config.pages
+    assert generated.notice.recipient.name.text == worst.recipient_name
+    (tmp_path / "worst.pdf").write_bytes(generated.pdf)

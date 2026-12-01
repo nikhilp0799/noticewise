@@ -1,4 +1,5 @@
 {% extends "_shared/base.html.j2" %}
+{% from "_shared/boilerplate.html.j2" import nondiscrimination, rights, taglines with context %}
 {% block content %}
 <div class="page">
   <header>
@@ -8,7 +9,7 @@
     </div>
     <table class="key">
       <tr><th>Date</th><td>{{ f("notice_date") }}</td></tr>
-      <tr><th>Respond by</th><td class="strong">{{ f("response_deadline") }}</td></tr>
+      <tr><th>{% if deadline_type == "postmarked_by" %}Postmark by{% else %}Respond by{% endif %}</th><td class="strong">{{ f("response_deadline") }}</td></tr>
       <tr><th>Case</th><td>{{ f("case_number") }}</td></tr>
     </table>
   </header>
@@ -18,7 +19,8 @@
     {% for k in address_lines %}<div>{{ f(k) }}</div>{% endfor %}
   </div>
 
-  <div class="band"><b>Fill out, sign and return this form.</b> We must get it back by {{ f("response_deadline") }}.
+  <div class="band"><b>Fill out, sign and return this form.</b>
+  {% if deadline_type == "postmarked_by" %}Mail it back postmarked no later than {{ f("response_deadline") }}.{% else %}We must get it back by {{ f("response_deadline") }}.{% endif %}
   The answers we already have are printed on page 2. Fix anything that has changed.</div>
 
   <div class="row"><div class="lbl">Send these with the form</div>
@@ -30,6 +32,7 @@
   <div class="row"><div class="lbl">If you do not return it</div>
     <div class="val">Your coverage will end on {{ f("coverage_end_date") }}.</div></div>
 
+  {{ taglines() }}
   <footer><span>Form ID {{ f("reference_id") }}</span><span>{{ page_label(1) }}</span></footer>
 </div>
 
@@ -46,6 +49,7 @@
   <h2>Part 2. Income and costs</h2>
   <table class="form">
     <tr><th>Item</th><th>What we have</th><th>Correct? If not, write the right amount</th></tr>
+    <tr><td>People in your household</td><td class="pre">{{ f("household_size") }}</td><td><span class="box"></span>Yes <span class="line"></span></td></tr>
     {% for k in amounts %}<tr><td>{{ label(k) }}</td><td class="pre">{{ f(k) }}</td><td><span class="box"></span>Yes <span class="line"></span></td></tr>{% endfor %}
   </table>
 
@@ -55,6 +59,8 @@
 
   <div class="rights">If you disagree with a decision about your coverage, you can ask for a fair hearing.
   Ask by {{ f("hearing_request_deadline") }}.</div>
+  {{ rights() }}
+  {{ nondiscrimination() }}
   <footer><span>Printed {{ f("printed_date") }} · Case {{ f("case_number") }}</span><span>{{ page_label(2) }}</span></footer>
 </div>
 {% endblock %}

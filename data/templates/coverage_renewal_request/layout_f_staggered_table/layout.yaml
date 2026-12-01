@@ -1,0 +1,7 @@
+description: Two pages. Action table where every requested item has its own due date (role item_deadline); a summary line states the earliest one (response_deadline). Page 2 has the information used, contacts and boilerplate.
+pages: 2
+date_format: abbrev
+phone_format: paren
+ssn_display: masked
+inspired_by: D
+staggered_deadlines: true

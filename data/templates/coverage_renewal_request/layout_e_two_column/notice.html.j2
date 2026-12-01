@@ -1,4 +1,5 @@
 {% extends "_shared/base.html.j2" %}
+{% from "_shared/boilerplate.html.j2" import nondiscrimination, rights, taglines with context %}
 {% block content %}
 <div class="page">
   <header>
@@ -24,14 +25,19 @@
         <div>{{ f("recipient_name") }}</div>
         {% for k in address_lines %}<div>{{ f(k) }}</div>{% endfor %}
       </div>
+      {% if deadline_type == "postmarked_by" %}
+      <h1>Mail us information postmarked by {{ f("response_deadline") }}</h1>
+      {% else %}
       <h1>Please send us information by {{ f("response_deadline") }}</h1>
+      {% endif %}
       <p>We are checking whether you can keep your {{ f("program_name") }} for another year.
       We could not confirm everything with the records we can access, so we need you to send:</p>
       <ul>{% for k in requested_documents %}<li>{{ f(k) }}</li>{% endfor %}</ul>
-      <p>Put your case number on each page you send.</p>
+      <p>Put your case number on each page you send.
+      {% if deadline_type == "postmarked_by" %}We go by the postmark date on the envelope.{% else %}We go by the date the items reach us, not the date you mail them.{% endif %}</p>
       <div class="callout">If we do not get these items, your coverage will end on {{ f("coverage_end_date") }}.</div>
       <h2>Amounts we used</h2>
-      <table>{% for k in amounts %}<tr><td>{{ label(k) }}</td><td class="num">{{ f(k) }}</td></tr>{% endfor %}</table>
+      <table><tr><td>Household size</td><td class="num">{{ f("household_size") }}</td></tr>{% for k in amounts %}<tr><td>{{ label(k) }}</td><td class="num">{{ f(k) }}</td></tr>{% endfor %}</table>
       <p class="see">Your rights are explained on the next page.</p>
     </main>
   </div>
@@ -61,6 +67,9 @@
       <div class="big">{{ f("hearing_request_deadline") }}</div>
     </div>
   </div>
+  {{ rights() }}
+  {{ nondiscrimination() }}
+  {{ taglines() }}
   <footer>This notice was printed on {{ f("printed_date") }}.</footer>
 </div>
 {% endblock %}

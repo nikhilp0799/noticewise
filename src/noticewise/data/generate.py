@@ -32,6 +32,7 @@ from noticewise.data.config import (
     hash_tree,
     load_layout_config,
 )
+from noticewise.data.consistency import ConsistencyError, check_notice
 from noticewise.data.fakes import derive_seed, draw_values
 from noticewise.data.locate import LocatedBox, anchors_from_pages, locate_fields, open_pdf
 from noticewise.data.render import (
@@ -126,6 +127,7 @@ _SECTION_BY_KIND: Final = {
     "date": "dates",
     "id": "ids",
     "money": "amounts",
+    "quantity": "quantities",
     "phone": "phones",
     "text": "texts",
     "document": "requested_documents",
@@ -140,6 +142,8 @@ def _field_record(pf: PrintedField, boxes: list[dict[str, Any]]) -> dict[str, An
         record["role"] = pf.role
     if pf.kind == "money":
         record["label"] = pf.label
+    if pf.item is not None:
+        record["item"] = pf.item
     return record
 
 
@@ -153,6 +157,7 @@ def build_notice(
     printed: dict[str, PrintedField],
     located: dict[str, list[LocatedBox]],
     page_count: int,
+    deadline_type: str,
 ) -> Notice:
     """Assemble and validate a :class:`Notice` from the fields that were actually printed.
 
@@ -198,7 +203,7 @@ def build_notice(
             "pdf_path": f"{PDF_DIR}/{nid}.pdf",
             "png_paths": [f"{PNG_DIR}/{nid}_p{p}.png" for p in range(page_count)],
             "recipient": recipient,
-            "fields": sections,
+            "fields": {"deadline_type": deadline_type, **sections},
         }
     )
 
@@ -227,9 +232,7 @@ def generate_notice(
     """Draw, render, locate and validate one notice. Raises on any ambiguity."""
     spec = cfg.notice_types[layout.notice_type]
     seed = derive_seed(run_seed, index)
-    values = draw_values(
-        seed, spec, cfg.jurisdiction, cfg.dates.notice_date_min, cfg.dates.notice_date_max
-    )
+    values = draw_values(seed, cfg, layout.notice_type, staggered=layout.config.staggered_deadlines)
     printed = build_printed_fields(values, layout.config)
     nid = notice_id(run_seed, index)
     rendered = render_notice(
@@ -264,7 +267,12 @@ def generate_notice(
         printed=printed,
         located=located,
         page_count=rendered.page_count,
+        deadline_type=values.deadline_type,
     )
+    try:
+        check_notice(notice, spec.household)
+    except ConsistencyError as exc:
+        raise GenerationError(str(exc)) from exc
     return GeneratedNotice(notice, rendered.pdf, rendered.pngs)
 
 

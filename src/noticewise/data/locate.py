@@ -17,6 +17,7 @@ field's text, a missing field or a field that moved all stop the run.
 from __future__ import annotations
 
 import re
+import unicodedata
 from collections import defaultdict
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
@@ -32,6 +33,8 @@ PX_TO_PT: Final = 0.75  # CSS px are 1/96 in; PDF points are 1/72 in
 BOX_DECIMALS: Final = 2
 TEXT_BLOCK: Final = 0
 RECT_LEN: Final = 4
+# Unicode bidi classes of right-to-left letters (Hebrew "R", Arabic "AL").
+RTL_CLASSES: Final = frozenset({"R", "AL"})
 
 Rect = tuple[float, float, float, float]
 
@@ -91,9 +94,8 @@ class PageText:
             if block.get("type") != TEXT_BLOCK:
                 continue
             for line in block["lines"]:
-                for span in line["spans"]:
-                    for ch in span["chars"]:
-                        self._append(pieces, chars, ch["c"], tuple(ch["bbox"]), line_no)
+                for ch in line_chars(line):
+                    self._append(pieces, chars, ch["c"], tuple(ch["bbox"]), line_no)
                 self._append(pieces, chars, " ", None, line_no)  # line break = space
                 line_no += 1
         while pieces and pieces[-1] == " ":
@@ -134,6 +136,22 @@ class PageText:
             if ch is not None:
                 by_line.setdefault(ch.line, []).append(ch.rect)
         return [_union(rects) for _, rects in sorted(by_line.items())]
+
+
+def line_chars(line: dict[str, Any]) -> list[dict[str, Any]]:
+    """A line's characters in reading order for left-to-right fields.
+
+    MuPDF joins everything that shares a baseline into one line, in drawing order. When a
+    line holds right-to-left text (an Arabic tagline beside its phone number), drawing order
+    is not page order: a number's "(" and the space before it can be drawn out of place.
+    For such lines the characters are ordered by position on the page, which restores the
+    left-to-right fields; the Arabic text itself then reads in visual order, and it is
+    never a field. Lines without right-to-left characters keep MuPDF's order unchanged.
+    """
+    chars: list[dict[str, Any]] = [c for span in line["spans"] for c in span["chars"]]
+    if any(unicodedata.bidirectional(c["c"]) in RTL_CLASSES for c in chars):
+        chars.sort(key=lambda c: float(c["bbox"][0]))
+    return chars
 
 
 def _union(rects: Sequence[Rect]) -> Rect:
@@ -240,11 +258,10 @@ def text_in_rect(page: pymupdf.Page, rect: Rect) -> str:
         if block.get("type") != TEXT_BLOCK:
             continue
         for line in block["lines"]:
-            for span in line["spans"]:
-                for ch in span["chars"]:
-                    cx0, cy0, cx1, cy1 = ch["bbox"]
-                    cx, cy = (cx0 + cx1) / 2, (cy0 + cy1) / 2
-                    if x0 <= cx <= x1 and y0 <= cy <= y1:
-                        out.append(ch["c"])
+            for ch in line_chars(line):
+                cx0, cy0, cx1, cy1 = ch["bbox"]
+                cx, cy = (cx0 + cx1) / 2, (cy0 + cy1) / 2
+                if x0 <= cx <= x1 and y0 <= cy <= y1:
+                    out.append(ch["c"])
             out.append(" ")
     return normalize_space("".join(out))

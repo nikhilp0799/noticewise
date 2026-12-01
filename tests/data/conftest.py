@@ -15,8 +15,8 @@ from noticewise.data.generate import GROUND_TRUTH_FILE, RunResult, generate_run
 from noticewise.data.schema import Notice
 from tests.conftest import REPO_ROOT
 
-# Two notices per layout with the five starter layouts.
-SESSION_RUN_N = 10
+# Two notices per layout with the six layouts.
+SESSION_RUN_N = 12
 SESSION_RUN_SEED = 7
 
 
