@@ -1,7 +1,8 @@
 # Step 2A — Synthetic notice generator (plan)
 
 - **Status:** built 2026-11-30. What differs from the plan is recorded under
-  [Implementation notes](#implementation-notes).
+  [Implementation notes](#implementation-notes). The realism fixes found in the first
+  sample review are planned under [Revision 2](#revision-2--realism-fixes-2026-11-30).
 - **Scope:** README Step 2, items 1–2 only: templates, plus synthetic fill with exact ground
   truth.
 - **Out of scope here:** phone photos, augmentation, DVC, audio, template-based splits.
@@ -298,3 +299,127 @@ not expect.
 - **Regenerating the golden file** is `make golden`. It writes to
   `data/synthetic/_golden/`, which is gitignored, and copies the JSONL into
   `tests/data/golden/`.
+
+## Revision 2 — realism fixes (2026-11-30)
+
+Reviewing the 10-notice sample showed notices that no agency would send. The figures below
+are from that sample.
+
+### Problems found
+
+1. **Amounts are drawn independently.** One notice printed income $3,927.61 above a
+   $2,167.00 limit, with a $141 premium.
+2. **Pages are sparse.** They lack the boilerplate that real notices carry, and that a
+   reader has to skip past.
+3. **Names are all `en_US`**, with no accented characters.
+4. **Faker street suffixes** include "Island", "Turnpike" and "Radial".
+5. **Office phone and TTY numbers** have unrelated area codes.
+6. **One deadline per notice**, so there is no case with several due dates.
+7. **"Received by" and "postmarked by"** are not distinguished.
+
+### Changes
+
+1. **Amounts are generated jointly.**
+   - Household size (1–6) sets the monthly income limit: `base + per_person × (size − 1)`.
+   - Income is drawn as a fraction of that limit, always strictly below it.
+   - The premium comes from a sliding-scale tier table in config, keyed on income ÷ limit.
+     The lowest tier is $0.
+   - Household size becomes a printed field (role `household_size`, text such as
+     `3 people`). The amounts can then be checked against what is on the page.
+   - A schema validator requires income < limit.
+   - A config-aware check (`noticewise.data.consistency`) verifies the limit formula and
+     the premium tier. It runs during generation, so an inconsistent notice stops the run,
+     and in tests on every generated notice.
+2. **Boilerplate on every layout,** from shared Jinja macros in
+   `_shared/boilerplate.html.j2`, with original wording:
+   - a nondiscrimination statement;
+   - a general rights paragraph;
+   - a language-assistance block with taglines in English, Spanish, Haitian Creole,
+     Portuguese, Vietnamese, Chinese (Simplified) and Arabic.
+
+   Each tagline prints the language-line phone number, a field with role
+   `language_line_phone` that appears once per tagline. All the 2A guarantees still hold:
+   every occurrence is marked, every printed text is unambiguous, and every box is exact.
+   Arabic lines use `dir="rtl"`, and the phone number sits in its own left-to-right
+   element. Page counts may grow; each layout's `layout.yaml` declares the new count, and a
+   mismatch still fails the run.
+
+   *Caveat:* the translations are my own, not a professional translator's. They should be
+   reviewed by native speakers before any of this text is shown to real people.
+3. **Names from several cultures,** with weights in config:
+   - Faker `en_US`, `es_MX`, `pt_BR` and `fr_FR`;
+   - Faker `zh_CN` romanized names;
+   - curated Vietnamese names, because Faker `vi_VN` returns English placeholder first
+     names ("John Hoàng");
+   - curated Haitian names, because Faker has no Haitian locale.
+
+   Recipient names never wrap (hyphenated names such as "Jean-Baptiste" could otherwise
+   break at the hyphen).
+4. **Fonts that render every character.**
+   - PT Sans and PT Serif are missing 49 Vietnamese characters, so they are replaced by
+     Be Vietnam Pro (sans) and Noticia Text (serif). IBM Plex Mono stays; it already covers
+     Vietnamese.
+   - Tajawal is added for Arabic.
+   - For Chinese, a subset of Noto Sans SC is added. The full font is 17 MB, so it is
+     instanced at weight 400 and subset to the characters the templates use. It is renamed
+     `NW CJK Subset`, because its licence reserves the name "Source".
+   - The subset is rebuilt from the recorded upstream file by
+     `noticewise data subset-cjk-font`.
+   - **No-tofu tests:** every character of every rendered span must be in the cmap of the
+     committed font that drew it; only committed fonts may be embedded; and every name from
+     every name source must be covered by the sans, serif and mono faces.
+5. **Addresses** use curated street names with residential suffixes only (St, Ave, Rd, Ln,
+   Ct, Dr, Pl, Way). An apartment or unit line is added about 25% of the time.
+6. **Phones.**
+   - The state has three area codes.
+   - Each office's main and TTY numbers share an area code.
+   - The language line is a third, distinct number.
+   - Everything stays in 555-0100…0199.
+7. **New layout `layout_f_staggered_table`.**
+   - Every requested item has its own due date, with role `item_deadline` and `item` set to
+     the index of its requested document.
+   - At least two items, and all the item dates are distinct.
+   - `response_deadline` is the earliest item deadline, printed in a summary line.
+   - The schema checks that the earliest item deadline equals `response_deadline`, that
+     every item index is valid, and that no non-item date collides with an item deadline.
+8. **Deadline semantics.**
+   - `NoticeFields.deadline_type` ∈ {`received_by`, `postmarked_by`}, drawn per notice (35%
+     postmarked).
+   - Every layout words its deadlines to match: "We must receive … by" vs "postmarked by".
+   - The hearing-request deadline is always "received by".
+
+### Re-measure
+
+Regenerate the golden file, then re-run the 200-notice benchmark and report the same
+metrics as before, plus pages per notice.
+
+### Revision 2 — implementation notes
+
+- **Arabic beside a phone number broke text extraction.**
+  - MuPDF joins everything on one baseline into a single line, in drawing order. Next to
+    right-to-left text, the language-line number's `(` and the space before it were drawn
+    out of place, so its exact text could not be found.
+  - The locator caught this: the number was marked 7 times but found 6.
+  - Two fixes:
+    1. The Arabic tagline row stays left-to-right, and only its text cell is `dir="rtl"`.
+    2. Lines that contain right-to-left characters are read in page order (by x).
+  - Lines with no right-to-left text keep MuPDF's order unchanged. A locator test
+    reproduces the merged line.
+- **fontTools has no type information.**
+  - It gets minimal stubs in `typings/fontTools/`.
+  - An exemption from the naming lint rules for those stubs was refused as loosening lint.
+    The stubs therefore don't declare fontTools' camelCase names (`getBestCmap`,
+    `instantiateVariableFont`); those resolve through typed `__getattr__` fallbacks, and
+    `noticewise.data.fonts` converts every such result to a typed value immediately.
+  - The lint and mypy settings are unchanged.
+- **Faker quirks.**
+  - `vi_VN` first names are English placeholders, so Vietnamese names come from curated
+    lists.
+  - `es_MX` data contains the misspelling "Rodríquez" (for Rodríguez). It is kept, because
+    it is Faker's data, not ours, and real records contain typos too.
+- **Wording consistency.** A review of the sample found one layout saying "if we do not
+  receive the items" in a postmark notice. It is now neutral. A test checks that every
+  postmark notice mentions "postmark" and that no "received by" notice does.
+- **Page counts.** Layouts A, D and F are now 2 pages, and C and E stay at 2. B stays one
+  dense page. A worst-case test (4 longest documents, apartment line, longest names, town
+  and street) checks that every layout still fits its declared page count.

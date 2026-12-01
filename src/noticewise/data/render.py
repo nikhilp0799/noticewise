@@ -31,8 +31,10 @@ from noticewise.data.formats import (
 )
 from noticewise.data.locate import open_pdf
 
-FieldKind = Literal["date", "id", "money", "phone", "ssn", "text", "document"]
-NOWRAP_KINDS: Final = frozenset({"date", "id", "money", "phone", "ssn"})
+FieldKind = Literal["date", "id", "money", "quantity", "phone", "ssn", "name", "text", "document"]
+# Short fields never wrap. Names never wrap either: hyphenated names ("Jean-Baptiste") could
+# otherwise break after the hyphen and no longer match their text.
+NOWRAP_KINDS: Final = frozenset({"date", "id", "money", "quantity", "phone", "ssn", "name"})
 PDF_IDENTIFIER_BYTES: Final = 16
 PNG_FORMAT: Final = "png"
 
@@ -45,9 +47,10 @@ class PrintedField:
     kind: FieldKind
     role: str
     text: str
-    value: date | Decimal | str
+    value: date | Decimal | int | str
     label: str | None = None  # money fields
     doc_kind: str | None = None  # requested documents
+    item: int | None = None  # item deadlines: index of their requested document
 
 
 @dataclass(frozen=True)
@@ -65,6 +68,21 @@ def build_printed_fields(values: NoticeValues, layout: LayoutConfig) -> dict[str
         fields.append(
             PrintedField(date_role, "date", date_role, format_date(day, layout.date_format), day)
         )
+    for i, day in enumerate(values.item_deadlines):
+        text = format_date(day, layout.date_format)
+        fields.append(
+            PrintedField(f"item_deadline.{i}", "date", "item_deadline", text, day, item=i)
+        )
+    people = "person" if values.household_size == 1 else "people"
+    fields.append(
+        PrintedField(
+            "household_size",
+            "quantity",
+            "household_size",
+            f"{values.household_size} {people}",
+            values.household_size,
+        )
+    )
     for id_role, text in (
         ("case_number", values.case_number),
         ("reference_id", values.reference_id),
@@ -92,6 +110,7 @@ def build_printed_fields(values: NoticeValues, layout: LayoutConfig) -> dict[str
     for phone_role, e164 in (
         ("office_phone", values.office_phone),
         ("tty_phone", values.tty_phone),
+        ("language_line_phone", values.language_line_phone),
     ):
         fields.append(
             PrintedField(
@@ -107,9 +126,10 @@ def build_printed_fields(values: NoticeValues, layout: LayoutConfig) -> dict[str
     for text_role, text in (
         ("office_name", values.office_name),
         ("program_name", values.program_name),
-        ("recipient_name", values.recipient_name),
     ):
         fields.append(PrintedField(text_role, "text", text_role, text, text))
+    name = values.recipient_name
+    fields.append(PrintedField("recipient_name", "name", "recipient_name", name, name))
     for i, line in enumerate(values.address_lines):
         fields.append(PrintedField(f"address_line.{i}", "text", "address_line", line, line))
     for i, line in enumerate(values.office_address):
@@ -184,6 +204,8 @@ def render_html(
         office_address_lines=keys_with("office_address_line."),
         requested_documents=keys_with("requested_document."),
         amounts=[f.key for f in fields.values() if f.kind == "money"],
+        deadline_type=values.deadline_type,
+        staggered=bool(values.item_deadlines),
         agency_name=values.agency_name,
         created=values.dates["printed_date"].isoformat(),
         title=f"{values.program_name} renewal notice",

@@ -1,4 +1,5 @@
 {% extends "_shared/base.html.j2" %}
+{% from "_shared/boilerplate.html.j2" import nondiscrimination, rights, taglines with context %}
 {% block content %}
 <div class="page">
   <section class="head">
@@ -24,14 +25,19 @@
 
   <div class="headline">
     <div class="kicker">Renewal: action required</div>
+    {% if deadline_type == "postmarked_by" %}
+    <div class="big">Mail by {{ f("response_deadline") }} <span class="how">(postmark date)</span></div>
+    {% else %}
     <div class="big">Respond by {{ f("response_deadline") }}</div>
+    {% endif %}
   </div>
 
   <section class="cols">
     <div class="left">
       <h2>What you need to do</h2>
-      <p>Your {{ f("program_name") }} is up for its yearly review. Send us the items listed
-      below. We have to receive them by {{ f("response_deadline") }}.</p>
+      <p>Your {{ f("program_name") }} is up for its yearly review. Send us the items listed below.
+      {% if deadline_type == "postmarked_by" %}If you mail them, they must be postmarked by {{ f("response_deadline") }}.
+      {% else %}We have to receive them by {{ f("response_deadline") }}.{% endif %}</p>
       <ul>
         {% for k in requested_documents %}<li>{{ f(k) }}</li>{% endfor %}
       </ul>
@@ -43,10 +49,17 @@
     <div class="right">
       <h2>Information we have on file</h2>
       <table class="onfile">
+        <tr><td>Household size</td><td class="num">{{ f("household_size") }}</td></tr>
         {% for k in amounts %}<tr><td>{{ label(k) }}</td><td class="num">{{ f(k) }}</td></tr>{% endfor %}
       </table>
       <p class="note">If any of this is wrong, tell us when you send your documents.</p>
     </div>
+  </section>
+
+  <section class="fine">
+    {{ rights() }}
+    {{ nondiscrimination() }}
+    {{ taglines() }}
   </section>
 
   <footer>

@@ -1,0 +1,48 @@
+{#- Boilerplate every layout prints: nondiscrimination statement, rights paragraph and
+    language-assistance taglines. All wording is original. The translations were written
+    for this project and should be reviewed by native speakers before real-world use.
+
+    The Arabic row keeps the table row left-to-right and makes only its text cell
+    right-to-left. With the whole row right-to-left, the phone cell lands left of the Arabic
+    text, PDF text extraction merges them into one line, and bidi reordering moves the "("
+    of the phone number, so the field could no longer be located exactly.
+
+    Import with context so the macros can use f() and the notice values:
+      {% from "_shared/boilerplate.html.j2" import nondiscrimination, rights, taglines with context %}
+-#}
+
+{% macro nondiscrimination() -%}
+<div class="nw-nondiscrimination">
+  <b>Nondiscrimination notice.</b> The {{ agency_name }} follows federal and state civil rights
+  laws. We do not treat people differently because of race, color, national origin, age,
+  disability, sex, sexual orientation, gender identity or religion. We give free aids and
+  services to people with disabilities, such as sign language interpreters and information in
+  large print, audio or braille. If you believe we treated you unfairly, you can file a
+  complaint with our civil rights office. To ask for help or to file a complaint, call
+  {{ f("office_phone") }} (TTY {{ f("tty_phone") }}).
+</div>
+{%- endmacro %}
+
+{% macro rights() -%}
+<div class="nw-rights">
+  <b>Your rights.</b> You have the right to see the information we used to make decisions
+  about your case. You can bring a friend, relative, advocate or lawyer to help you. You can
+  ask us to explain anything in this notice. You will not lose your coverage for asking a
+  question or for asking for a fair hearing.
+</div>
+{%- endmacro %}
+
+{% macro taglines() -%}
+<div class="nw-taglines">
+  <div class="nw-tl-title">Help in other languages</div>
+  <table class="nw-tl">
+    <tr lang="en"><td class="nw-tl-text">English: If you need help reading this notice in another language, free language services are available. Call</td><td class="nw-tl-phone">{{ f("language_line_phone") }}</td></tr>
+    <tr lang="es"><td class="nw-tl-text">Español: Si necesita ayuda para leer este aviso en español, tiene a su disposición servicios gratuitos de asistencia con el idioma. Llame al</td><td class="nw-tl-phone">{{ f("language_line_phone") }}</td></tr>
+    <tr lang="ht"><td class="nw-tl-text">Kreyòl ayisyen: Si ou bezwen èd pou li avi sa a an kreyòl, gen sèvis èd nan lang ou ki gratis pou ou. Rele</td><td class="nw-tl-phone">{{ f("language_line_phone") }}</td></tr>
+    <tr lang="pt"><td class="nw-tl-text">Português: Se precisar de ajuda para ler este aviso em português, há serviços gratuitos de assistência linguística. Ligue para</td><td class="nw-tl-phone">{{ f("language_line_phone") }}</td></tr>
+    <tr lang="vi"><td class="nw-tl-text">Tiếng Việt: Nếu quý vị cần trợ giúp đọc thông báo này bằng tiếng Việt, dịch vụ hỗ trợ ngôn ngữ miễn phí luôn sẵn có. Xin gọi số</td><td class="nw-tl-phone">{{ f("language_line_phone") }}</td></tr>
+    <tr lang="zh"><td class="nw-tl-text">中文：如需中文协助阅读本通知，可免费获得语言服务。请致电</td><td class="nw-tl-phone">{{ f("language_line_phone") }}</td></tr>
+    <tr lang="ar"><td class="nw-tl-text" dir="rtl">العربية: إذا كنت بحاجة إلى مساعدة في قراءة هذا الإشعار باللغة العربية، تتوفر لك خدمات المساعدة اللغوية مجانًا. اتصل على الرقم</td><td class="nw-tl-phone">{{ f("language_line_phone") }}</td></tr>
+  </table>
+</div>
+{%- endmacro %}

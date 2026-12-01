@@ -1,5 +1,5 @@
-description: One-page notice built around tables. Each requested document has its own due-date cell; a second table lists the other key dates.
-pages: 1
+description: Notice built around tables. Each requested document has its own due-date cell (all the same date); a second table lists the other key dates; page 2 has the information used and the boilerplate.
+pages: 2
 date_format: long
 phone_format: dash
 ssn_display: none

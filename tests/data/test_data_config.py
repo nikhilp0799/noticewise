@@ -90,31 +90,74 @@ def _rename_type(name: str) -> Callable[[dict[str, Any]], None]:
         (_set("dates.notice_date_min", "2028-01-01"), "must not be after"),
         (_set("render.dpi", 20), "greater than or equal to 72"),
         (_rename_type("Bad-Type"), "lowercase slugs"),
+        (_set(_type("household.labels"), {"monthly_premium": "x"}), "missing amount labels"),
+        (_set(_type("household.size"), {"min": 0, "max": 3}), "household size starts at 1"),
         (
-            _set(
-                _type("amounts"),
-                [
-                    {
-                        "role": "monthly_rent",
-                        "label": "x",
-                        "range": {"min": 1, "max": 2, "whole_dollars": True},
-                    }
-                ],
-            ),
-            "Input should be",
+            _set(_type("household.income_fraction_of_limit"), {"min": 0.5, "max": 1.0}),
+            "less than 1",
+        ),
+        (
+            _set(_type("household.premium_tiers"), [{"below_income_ratio": 1.0, "premium": 10.0}]),
+            "lowest premium tier must be",
+        ),
+        (
+            _set(_type("household.premium_tiers"), [{"below_income_ratio": 0.5, "premium": 0.0}]),
+            "up to the limit",
         ),
         (
             _set(
-                _type("amounts"),
+                _type("household.premium_tiers"),
+                [
+                    {"below_income_ratio": 0.6, "premium": 0.0},
+                    {"below_income_ratio": 0.5, "premium": 5.0},
+                    {"below_income_ratio": 1.0, "premium": 9.0},
+                ],
+            ),
+            "strictly increasing",
+        ),
+        (
+            _set(
+                _type("household.premium_tiers"),
+                [
+                    {"below_income_ratio": 0.5, "premium": 0.0},
+                    {"below_income_ratio": 0.8, "premium": 50.0},
+                    {"below_income_ratio": 1.0, "premium": 20.0},
+                ],
+            ),
+            "must not decrease",
+        ),
+        (_set(_type("item_deadline_gap_days"), {"min": 0, "max": 3}), "at least 1"),
+        (
+            _set(_type("item_deadline_gap_days"), {"min": 5, "max": 40}),
+            "latest possible item deadline",
+        ),
+        (_set(_type("postmarked_by_probability"), 1.5), "less than or equal to 1"),
+        (_set("jurisdiction.area_codes", [207]), "2 or 3 distinct area codes"),
+        (_set("jurisdiction.area_codes", [207, 413, 802, 919]), "2 or 3 distinct area codes"),
+        (_set("jurisdiction.street_suffixes", ["St", "Island"]), "must be residential"),
+        (_set("jurisdiction.unit_formats", ["Apt"]), "placeholder"),
+        (
+            _set("recipient_names", [{"kind": "lists", "locale": "vi_VN", "weight": 1}]),
+            "need given and family",
+        ),
+        (
+            _set(
+                "recipient_names",
                 [
                     {
-                        "role": "monthly_premium",
-                        "label": "x",
-                        "range": {"min": 5, "max": 2, "whole_dollars": True},
+                        "kind": "faker",
+                        "locale": "en_US",
+                        "weight": 1,
+                        "given": ["A"],
+                        "family": ["B"],
                     }
                 ],
             ),
-            "must not exceed",
+            "Faker sources none",
+        ),
+        (
+            _set("recipient_names", [{"kind": "faker", "locale": "english", "weight": 1}]),
+            "should match pattern",
         ),
     ],
 )

@@ -262,13 +262,16 @@ There is no public dataset of real people's benefit letters, and there should no
 - Every field of every test image has ground truth and a bounding box.
 - Split leakage check passes (no template shared between train and test).
 
-**2A result (2026-11-30, measured):**
-- `noticewise data generate --n 200 --seed 0` wrote 200 notices (280 pages, 40 per layout) in 33.7 s, about 0.17 s per notice, with 216 MB peak memory, on an Apple Silicon laptop at 150 DPI.
-- The run holds 4,784 labelled fields (23.9 per notice) and 5,259 boxes. 442 fields are printed more than once; only 7 occurrences wrap onto a second line.
-- Every date carries a role: `response_deadline`, `hearing_request_deadline`, `coverage_end_date`, `notice_date`, `printed_date`, `date_of_birth`. Each notice prints 4–6 dates.
-- The same seed produces byte-identical PDFs, PNGs, `ground_truth.jsonl` and manifest on the same machine.
-- Across machines, boxes are compared to a committed golden file within 0.5 pt. That comparison has not run on CI yet.
-- There is one notice type (`coverage_renewal_request`) with five layouts. All are in English.
+**2A result (2026-11-30, measured; revision 2 after the first sample review):**
+- **Speed:** `noticewise data generate --n 200 --seed 0` wrote 200 notices (366 pages, 1.83 pages per notice) in 62.3 s, about 0.31 s per notice, with 216 MB peak memory, on an Apple Silicon laptop at 150 DPI.
+  - Before revision 2 the same command took 33.7 s for 280 pages (1.40 per notice). The added boilerplate, extra page and multi-script fonts roughly doubled the time.
+- **Layouts:** six (one notice type, `coverage_renewal_request`). One is a dense single page. One gives every requested item its own due date (`item_deadline`), with the earliest also printed as `response_deadline`.
+- **Ground truth:** 5,554 labelled fields (27.8 per notice) and 7,597 boxes. 1,004 fields are printed more than once, and 15 occurrences wrap onto two lines. Each notice prints 5–9 dates.
+- **Deadline wording:** each notice says either "received by" or "postmarked by" (`deadline_type`): 126 and 74 notices.
+- **Consistent amounts:** household size, income limit, income and premium are generated together, and all 200 notices pass the consistency check.
+- **Realistic text:** every notice carries a nondiscrimination statement, a rights paragraph, and taglines in English plus six languages (Spanish, Haitian Creole, Portuguese, Vietnamese, Chinese, Arabic). The translations have not been reviewed by native speakers.
+- **Names:** 60 of 200 recipient names have accented characters, drawn from seven name sources. Tests check that no character is missing from the committed fonts.
+- **Determinism:** the same seed produces byte-identical output on the same machine. Across machines, boxes are compared to a golden file within 0.5 pt; that comparison has not run on CI yet.
 
 ---
 

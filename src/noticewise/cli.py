@@ -127,3 +127,36 @@ def data_generate(
         f"wrote {result.notices} notices ({result.pages} pages) to {result.out} "
         f"in {elapsed:.1f}s; ground_truth sha256 {result.manifest['ground_truth_sha256'][:16]}"
     )
+
+
+@data_app.command("subset-cjk-font")
+def data_subset_cjk_font(
+    source: Annotated[
+        Path,
+        typer.Argument(
+            exists=True, dir_okay=False, help="Upstream NotoSansSC[wght].ttf (see FONTS.md)."
+        ),
+    ],
+    out_dir: Annotated[
+        Path | None,
+        typer.Option("--fonts-dir", file_okay=False, help="Default: <templates>/_fonts."),
+    ] = None,
+) -> None:
+    """Rebuild the committed CJK font subset from the characters the templates use."""
+    try:
+        from noticewise.data.fonts import (
+            CJK_CHARS_RELPATH,
+            CJK_SUBSET_RELPATH,
+            cjk_chars_in,
+            subset_cjk_font,
+            template_files,
+        )
+    except ImportError as exc:
+        typer.echo(f"error: {exc.name or exc} is not installed; {DATA_EXTRA_HINT}", err=True)
+        raise typer.Exit(code=1) from exc
+    cfg = load_data_config()
+    fonts_dir = out_dir or cfg.templates_dir / "_fonts"
+    chars = cjk_chars_in(template_files(cfg.templates_dir))
+    subset_cjk_font(source, fonts_dir / CJK_SUBSET_RELPATH, chars)
+    (fonts_dir / CJK_CHARS_RELPATH).write_text(chars + "\n", encoding="utf-8")
+    typer.echo(f"wrote {fonts_dir / CJK_SUBSET_RELPATH} with {len(chars)} CJK characters")

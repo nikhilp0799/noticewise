@@ -1,0 +1,75 @@
+{% extends "_shared/base.html.j2" %}
+{% from "_shared/boilerplate.html.j2" import nondiscrimination, rights, taglines with context %}
+{% block content %}
+<div class="page">
+  <header>
+    <div>
+      <div class="agency-name">{{ agency_name }}</div>
+      <div class="program">{{ f("program_name") }} · Renewal</div>
+    </div>
+    <table class="ids">
+      <tr><th>Notice date</th><td>{{ f("notice_date") }}</td></tr>
+      <tr><th>Case</th><td>{{ f("case_number") }}</td></tr>
+      <tr><th>Notice ID</th><td>{{ f("reference_id") }}</td></tr>
+      <tr><th>SSN</th><td>{{ f("ssn") }}</td></tr>
+    </table>
+  </header>
+
+  <div class="recipient">
+    <div>{{ f("recipient_name") }}</div>
+    {% for k in address_lines %}<div>{{ f(k) }}</div>{% endfor %}
+  </div>
+
+  <h1>Items we need, and when each one is due</h1>
+  <div class="first">
+    Your first deadline is <b>{{ f("response_deadline") }}</b>. Each item below has its own due date.
+    {% if deadline_type == "postmarked_by" %}If you mail an item, the envelope must be postmarked by its due date.{% else %}We must receive each item by its due date.{% endif %}
+  </div>
+
+  <table class="items">
+    <thead><tr><th class="n">Item</th><th>What to send</th><th class="due">{% if deadline_type == "postmarked_by" %}Postmark by{% else %}Must arrive by{% endif %}</th></tr></thead>
+    <tbody>
+    {% for k in requested_documents %}
+      <tr><td class="n">{{ loop.index }}</td><td>{{ f(k) }}</td><td class="due">{{ f("item_deadline." ~ loop.index0) }}</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  <p class="note">You can send items together or one at a time. Write your case number on every page you send.</p>
+
+  <h2>If an item is late</h2>
+  <p>We will close your renewal and your coverage will end on {{ f("coverage_end_date") }}. You can still send the
+  items after that date, and we will review them as a new application.</p>
+
+  <footer><span>{{ f("form_number") }}</span><span>{{ page_label(1) }}</span></footer>
+</div>
+
+<div class="page">
+  <header class="h2">
+    <div class="agency-name">{{ agency_name }}</div>
+    <div>Case {{ f("case_number") }} · {{ page_label(2) }}</div>
+  </header>
+  <section class="two">
+    <div>
+      <h2>Information we used</h2>
+      <table class="used">
+        <tr><td>Household size</td><td class="num">{{ f("household_size") }}</td></tr>
+        {% for k in amounts %}<tr><td>{{ label(k) }}</td><td class="num">{{ f(k) }}</td></tr>{% endfor %}
+      </table>
+      <h2>Fair hearing</h2>
+      <p>If you disagree with a decision, you can ask for a fair hearing. We must receive your
+      request by {{ f("hearing_request_deadline") }}.</p>
+    </div>
+    <aside>
+      <h2>Contact</h2>
+      <div>{{ f("office_name") }}</div>
+      {% for k in office_address_lines %}<div>{{ f(k) }}</div>{% endfor %}
+      <div class="gap">{{ f("office_phone") }}</div>
+      <div>TTY {{ f("tty_phone") }}</div>
+    </aside>
+  </section>
+  {{ rights() }}
+  {{ nondiscrimination() }}
+  {{ taglines() }}
+  <footer><span>Printed {{ f("printed_date") }}</span><span></span></footer>
+</div>
+{% endblock %}
