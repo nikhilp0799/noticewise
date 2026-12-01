@@ -40,6 +40,12 @@ jobs:
           sudo apt-get install -y --no-install-recommends \
             libpango-1.0-0 libharfbuzz0b libpangoft2-1.0-0 libharfbuzz-subset0
 
+      # Tesseract OCR for the photo-ingest alignment check (Step 2B).
+      - name: Install Tesseract
+        run: |
+          sudo apt-get install -y --no-install-recommends tesseract-ocr tesseract-ocr-eng
+          tesseract --version
+
       - name: Install dependencies (locked, all extras)
         run: uv sync --locked --all-extras
 
@@ -61,3 +67,6 @@ jobs:
           uv run noticewise config show
           uv run noticewise doctor
           uv run noticewise data generate --n 10 --seed 0 --out "$RUNNER_TEMP/notices"
+          uv run noticewise data printset --n 2 --seed 0 --out "$RUNNER_TEMP/printset"
+          uv run noticewise data simulate-photos --printset "$RUNNER_TEMP/printset" --out "$RUNNER_TEMP/raw"
+          uv run noticewise data ingest-photos --raw "$RUNNER_TEMP/raw" --out "$RUNNER_TEMP/curated" --printset "$RUNNER_TEMP/printset"

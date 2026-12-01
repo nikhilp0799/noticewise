@@ -160,3 +160,131 @@ def data_subset_cjk_font(
     subset_cjk_font(source, fonts_dir / CJK_SUBSET_RELPATH, chars)
     (fonts_dir / CJK_CHARS_RELPATH).write_text(chars + "\n", encoding="utf-8")
     typer.echo(f"wrote {fonts_dir / CJK_SUBSET_RELPATH} with {len(chars)} CJK characters")
+
+
+VISION_EXTRA_HINT = "install the extras with: uv sync --extra data --extra vision"
+
+
+@data_app.command("printset")
+def data_printset(
+    n: Annotated[
+        int | None, typer.Option("--n", min=1, help="Notices (default from config).")
+    ] = None,
+    seed: Annotated[int, typer.Option("--seed", min=0)] = 0,
+    out: Annotated[
+        Path | None,
+        typer.Option(
+            "--out", file_okay=False, help="Default: data/printsets/printset-s<seed>-n<n>-<id>."
+        ),
+    ] = None,
+    overwrite: Annotated[
+        bool, typer.Option("--overwrite", help="Replace an existing printset.")
+    ] = False,
+) -> None:
+    """Build a print-ready PDF of notices with fiducials, plus its ground truth and checklist."""
+    try:
+        from noticewise.data.photos.config import load_photos_config
+        from noticewise.data.photos.printset import PrintsetError, build_printset
+    except ImportError as exc:
+        typer.echo(f"error: {exc.name or exc} is not installed; {VISION_EXTRA_HINT}", err=True)
+        raise typer.Exit(code=1) from exc
+    try:
+        photos_cfg = load_photos_config()
+        count = n or photos_cfg.printset.default_n
+        final = out or photos_cfg.printsets_dir / f"printset-s{seed}-n{count}"
+        result = build_printset(
+            load_data_config(), photos_cfg, n=count, seed=seed, out=final, overwrite=overwrite
+        )
+    except (ConfigError, PrintsetError) as exc:
+        typer.echo(f"error: {exc}", err=True)
+        raise typer.Exit(code=1) from exc
+    typer.echo(f"printset {result.printset_id}: {result.notices} notices on {result.sheets} sheets")
+    typer.echo(f"print this file at Actual size / 100 %: {final / 'printset.pdf'}")
+    typer.echo(f"capture checklist: {final / 'checklist.md'}")
+
+
+@data_app.command("simulate-photos")
+def data_simulate_photos(
+    printset: Annotated[Path, typer.Option("--printset", exists=True, file_okay=False)],
+    out: Annotated[
+        Path | None, typer.Option("--out", file_okay=False, help="Default: data/photos/simulated.")
+    ] = None,
+    sheets: Annotated[str, typer.Option("--sheets", help="Comma-separated sheet numbers.")] = "1",
+    variants: Annotated[
+        str, typer.Option("--variants", help="Comma-separated variants.")
+    ] = "mild_tilt,strong_perspective,trifold",
+    seed: Annotated[int, typer.Option("--seed", min=0)] = 0,
+) -> None:
+    """Write synthetic photos of printset sheets (known geometry) for demos and checks."""
+    try:
+        from noticewise.data.photos.config import load_photos_config
+        from noticewise.data.photos.load import save_clean_jpeg
+        from noticewise.data.photos.simulate import VARIANTS, photograph, render_sheet
+    except ImportError as exc:
+        typer.echo(f"error: {exc.name or exc} is not installed; {VISION_EXTRA_HINT}", err=True)
+        raise typer.Exit(code=1) from exc
+    names = [v.strip() for v in variants.split(",") if v.strip()]
+    unknown = [v for v in names if v not in VARIANTS]
+    if unknown:
+        typer.echo(f"error: unknown variants {unknown}; choose from {sorted(VARIANTS)}", err=True)
+        raise typer.Exit(code=1)
+    target = out or load_photos_config().simulated_dir
+    written = 0
+    for sheet in (int(s) for s in sheets.split(",") if s.strip()):
+        image = render_sheet(printset / "printset.pdf", sheet, 300)
+        for k, name in enumerate(names):
+            condition, distortion = VARIANTS[name]
+            photo = photograph(image, 300, distortion, seed=seed * 1000 + sheet * 10 + k)
+            folder = target / condition
+            folder.mkdir(parents=True, exist_ok=True)
+            save_clean_jpeg(photo.image, folder / f"sim_sheet{sheet:03d}_{name}.jpg", 92)
+            written += 1
+    typer.echo(f"wrote {written} simulated photos under {target}")
+
+
+@data_app.command("ingest-photos")
+def data_ingest_photos(
+    raw: Annotated[
+        Path | None, typer.Option("--raw", file_okay=False, help="Default: data/photos/raw.")
+    ] = None,
+    out: Annotated[
+        Path | None, typer.Option("--out", file_okay=False, help="Default: data/photos/curated.")
+    ] = None,
+    printset: Annotated[
+        list[Path] | None,
+        typer.Option(
+            "--printset",
+            file_okay=False,
+            help="Printset folder(s). Default: all under data/printsets.",
+        ),
+    ] = None,
+    ocr: Annotated[
+        bool, typer.Option("--ocr/--no-ocr", help="Run the Tesseract alignment check.")
+    ] = True,
+) -> None:
+    """Label photos of printed sheets: identity, field boxes, quality, overlays, review."""
+    try:
+        from noticewise.data.photos.config import load_photos_config
+        from noticewise.data.photos.ingest import IngestError, ingest_photos
+        from noticewise.data.photos.quality import tesseract_version
+    except ImportError as exc:
+        typer.echo(f"error: {exc.name or exc} is not installed; {VISION_EXTRA_HINT}", err=True)
+        raise typer.Exit(code=1) from exc
+    try:
+        cfg = load_photos_config()
+        if ocr and cfg.ocr.enabled and tesseract_version() is None:
+            typer.echo(
+                "warning: tesseract is not installed; skipping the OCR alignment check", err=True
+            )
+        started = time.perf_counter()
+        result = ingest_photos(cfg, raw=raw, out=out, printsets=printset, ocr=ocr)
+    except (ConfigError, IngestError) as exc:
+        typer.echo(f"error: {exc}", err=True)
+        raise typer.Exit(code=1) from exc
+    counts = ", ".join(f"{k} {v}" for k, v in sorted(result.counts.items())) or "no photos"
+    elapsed = time.perf_counter() - started
+    typer.echo(
+        f"ingested {len(result.records)} photos ({counts}; "
+        f"skipped {len(result.skipped)}) in {elapsed:.1f}s"
+    )
+    typer.echo(f"review: {result.out / 'review.md'}")
