@@ -271,7 +271,7 @@ There is no public dataset of real people's benefit letters, and there should no
 - **Consistent amounts:** household size, income limit, income and premium are generated together, and all 200 notices pass the consistency check.
 - **Realistic text:** every notice carries a nondiscrimination statement, a rights paragraph, and taglines in English plus six languages (Spanish, Haitian Creole, Portuguese, Vietnamese, Chinese, Arabic). The translations have not been reviewed by native speakers.
 - **Names:** 60 of 200 recipient names have accented characters, drawn from seven name sources. Tests check that no character is missing from the committed fonts.
-- **Determinism:** the same seed produces byte-identical output on the same machine. Across machines, boxes are compared to a golden file within 0.5 pt; that comparison has not run on CI yet.
+- **Determinism:** the same seed produces byte-identical output on the same machine. Across machines, boxes are compared to a golden file generated on macOS, within 0.5 pt. That comparison passes on the Ubuntu CI runner for Python 3.11 and 3.12 (PRs #3 to #5).
 
 ---
 
