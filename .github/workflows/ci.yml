@@ -1,7 +1,10 @@
 name: CI
 
+# Standard setup: check every pull request, then check main again after each merge.
+# Pushes to a feature branch are covered by its pull request, so they don't run twice.
 on:
   push:
+    branches: [main]
   pull_request:
 
 permissions:
