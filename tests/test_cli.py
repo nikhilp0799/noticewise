@@ -134,3 +134,88 @@ def test_data_generate_without_extra(monkeypatch: pytest.MonkeyPatch, tmp_path: 
     assert result.exit_code == 1
     assert "weasyprint is not installed" in result.output
     assert "uv sync --extra data" in result.output
+
+
+# --------------------------------------------------------------------- photos (Step 2B)
+
+
+def test_printset_simulate_and_ingest_commands(tmp_path: Path) -> None:
+    ps = tmp_path / "ps"
+    result = runner.invoke(app, ["data", "printset", "--n", "1", "--seed", "3", "--out", str(ps)])
+    assert result.exit_code == 0, result.output
+    assert "printset.pdf" in result.output
+    assert "checklist.md" in result.output
+    raw = tmp_path / "raw"
+    result = runner.invoke(
+        app,
+        [
+            "data",
+            "simulate-photos",
+            "--printset",
+            str(ps),
+            "--out",
+            str(raw),
+            "--variants",
+            "mild_tilt",
+        ],
+    )
+    assert result.exit_code == 0, result.output
+    assert list((raw / "tilted_30deg").glob("*.jpg"))
+    out = tmp_path / "curated"
+    result = runner.invoke(
+        app,
+        [
+            "data",
+            "ingest-photos",
+            "--raw",
+            str(raw),
+            "--out",
+            str(out),
+            "--printset",
+            str(ps),
+            "--no-ocr",
+        ],
+    )
+    assert result.exit_code == 0, result.output
+    assert "ingested 1 photos (accepted 1" in result.output
+    assert (out / "review.md").is_file()
+
+    again = runner.invoke(app, ["data", "printset", "--n", "1", "--seed", "3", "--out", str(ps)])
+    assert again.exit_code == 1
+    assert "not empty" in again.output
+    bad = runner.invoke(
+        app, ["data", "simulate-photos", "--printset", str(ps), "--variants", "nope"]
+    )
+    assert bad.exit_code == 1
+    assert "unknown variants" in bad.output
+    missing = runner.invoke(
+        app,
+        [
+            "data",
+            "ingest-photos",
+            "--raw",
+            str(raw),
+            "--out",
+            str(tmp_path / "o"),
+            "--printset",
+            str(tmp_path),
+        ],
+    )
+    assert missing.exit_code == 1
+    assert "no printsets found" in missing.output
+
+
+def test_photo_commands_without_the_vision_extra(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    for module in [m for m in sys.modules if m.startswith("noticewise.data.photos")]:
+        monkeypatch.delitem(sys.modules, module, raising=False)
+    monkeypatch.setitem(sys.modules, "cv2", None)
+    for args in (
+        ["data", "printset", "--out", str(tmp_path / "p")],
+        ["data", "ingest-photos", "--out", str(tmp_path / "c")],
+        ["data", "simulate-photos", "--printset", str(tmp_path)],
+    ):
+        result = runner.invoke(app, args)
+        assert result.exit_code == 1, args
+        assert "uv sync --extra data --extra vision" in result.output

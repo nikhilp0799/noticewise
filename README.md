@@ -15,7 +15,7 @@ Built to mirror the full working stack of an AI engineer: *data → vision → s
 | Status | Steps |
 |---|---|
 | **Done** | 0 (environment) |
-| **In progress** | 1 (user research), 2 (dataset: part 2A, the synthetic notice generator, is built) |
+| **In progress** | 1 (user research), 2 (dataset: 2A synthetic generator and 2B photo pipeline built; real photos not yet taken) |
 | **Not started** | 3–15 |
 
 **Findings so far:** none yet. This section will hold real results only, the same standard as [eqd-risk-engine](https://github.com/nikhilp0799/eqd-risk-engine): honest numbers, wrong first guesses kept on the record next to their corrections.
@@ -246,7 +246,12 @@ Notes are stored anonymised in `research/`. Scope decisions in later steps cite 
 
 ## Step 2 — Notice dataset and ground truth
 
-**Status: in progress.** Part 2A (items 1–2: templates and synthetic fill) is built; photos, augmentation, audio, DVC and splits are not started. Plan and decisions: [docs/plans/step2a_notice_generator.md](docs/plans/step2a_notice_generator.md).
+**Status: in progress.**
+- Part 2A (items 1–2: templates and synthetic fill) is built.
+- Part 2B (item 3: real photos linked to exact ground truth) has its pipeline built; the real photos have not been taken yet.
+- Augmentation, audio, DVC and splits are not started.
+
+Plans: [2A](docs/plans/step2a_notice_generator.md), [2B](docs/plans/step2b_photo_capture.md). Capture protocol: [docs/capture_protocol.md](docs/capture_protocol.md).
 
 There is no public dataset of real people's benefit letters, and there should not be. So:
 
@@ -272,6 +277,18 @@ There is no public dataset of real people's benefit letters, and there should no
 - **Realistic text:** every notice carries a nondiscrimination statement, a rights paragraph, and taglines in English plus six languages (Spanish, Haitian Creole, Portuguese, Vietnamese, Chinese, Arabic). The translations have not been reviewed by native speakers.
 - **Names:** 60 of 200 recipient names have accented characters, drawn from seven name sources. Tests check that no character is missing from the committed fonts.
 - **Determinism:** the same seed produces byte-identical output on the same machine. Across machines, boxes are compared to a golden file generated on macOS, within 0.5 pt. That comparison passes on the Ubuntu CI runner for Python 3.11 and 3.12 (PRs #3 to #5).
+
+**2B result (2026-12-01, measured on synthetic photos; no real photos yet):**
+- **How it works:** `noticewise data printset` places each unchanged 2A page at 90 % on a Letter sheet, with 14 ArUco markers and 2 QR codes in the margin. Every trifold panel holds at least 4 non-collinear markers. `noticewise data ingest-photos` finds the sheet, identifies the notice and page from the QR code, and maps every field box into the photo.
+- **Accuracy:** 152 simulated photos covered all 11 sheets, 8 distortion types (perspective, blur, noise, dark, low JPEG quality, crop, patterned background, small in frame), 4 rotations and 10 folds.
+  - Under the distortions, mapped box corners were off by 0.05 px median, 0.09 px p95 and 0.28 px max (6,728 corners).
+  - Under rotation they were off by 0.05 px median and 0.12 px max (3,504 corners).
+  - No photo was given the wrong notice or page.
+- **Folds:** all 10 simulated trifolds were flagged as not flat (≥ 48.5 px). None of 10 flat photos was flagged (≤ 0.3 px).
+- **Known limits:**
+  - QR identity decodes in 6/6 photos up to Gaussian blur σ = 2.6 px at about 245 px/in, 2/6 at σ = 3.0 and 0/6 at σ = 3.5. Such photos are rejected with a reason.
+  - The blur gate's starting threshold is too low to fire on simulated blur, and is not calibrated yet.
+  - Gate thresholds are tuned only on a recorded calibration subset of real photos.
 
 ---
 
