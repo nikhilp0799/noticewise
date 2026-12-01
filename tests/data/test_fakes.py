@@ -20,6 +20,7 @@ from noticewise.data.fakes import (
     derive_seed,
     draw_dates,
     draw_household,
+    draw_name,
     draw_phones,
     draw_values,
     fake_ssn,
@@ -185,6 +186,17 @@ def test_name_sources_and_deadline_types_are_all_used(data_cfg: DataConfig) -> N
     types = Counter(v.deadline_type for v in values)
     assert 0.25 < types["postmarked_by"] / len(values) < 0.45
     assert sum(len(v.address_lines) == 3 for v in values) / len(values) > 0.15
+
+
+def test_es_mx_misspelling_is_corrected(data_cfg: DataConfig) -> None:
+    source = next(s for s in data_cfg.recipient_names if s.locale == "es_MX")
+    assert source.correct("Ana Rodríquez") == "Ana Rodríguez"
+    assert source.correct("Rodríquez Rodríquez") == "Rodríguez Rodríguez"
+    assert source.correct("Ana Rodríquezz") == "Ana Rodríquezz"  # whole words only
+    names = [draw_name(random.Random(i), derive_seed(3, i), (source,))[0] for i in range(3000)]  # noqa: S311
+    surnames = Counter(n.split(" ")[-1] for n in names)
+    assert surnames["Rodríquez"] == 0
+    assert surnames["Rodríguez"] > 0
 
 
 def test_staggered_needs_two_documents(data_cfg: DataConfig) -> None:

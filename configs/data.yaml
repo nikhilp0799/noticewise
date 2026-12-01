@@ -48,7 +48,10 @@ jurisdiction:
 # Hoàng") and Faker has no Haitian locale, so those two use curated lists.
 recipient_names:
   - { kind: faker, locale: en_US, weight: 30 }
-  - { kind: faker, locale: es_MX, weight: 20 }
+  - kind: faker
+    locale: es_MX
+    weight: 20
+    corrections: { Rodríquez: Rodríguez }   # misspelling in Faker's es_MX surname list
   - { kind: faker, locale: pt_BR, weight: 8 }
   - { kind: faker, locale: fr_FR, weight: 6 }
   - { kind: faker_romanized, locale: zh_CN, weight: 10 }
@@ -69,6 +72,16 @@ recipient_names:
     family: [Jean-Baptiste, Pierre-Louis, Joseph, Desrosiers, Dorvilien, Bélizaire, Étienne,
              Saint-Fort, Charles, Louis-Jean, Augustin, Théodore, Célestin, Jean-Louis,
              Exantus, Fils-Aimé]
+
+# Provenance of the language-assistance taglines (_shared/boilerplate.html.j2). Copied into
+# every run manifest. Update when the translations are reviewed.
+tagline_translations:
+  languages: [es, ht, pt, vi, zh, ar]
+  source: machine-written
+  reviewed_by_native_speakers: false
+  note: >-
+    Tagline translations were machine-written for this project and have not been reviewed
+    by native speakers. Do not show them to real people before review.
 
 notice_types:
   coverage_renewal_request:

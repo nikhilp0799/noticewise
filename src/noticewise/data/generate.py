@@ -357,6 +357,8 @@ def generate_run(
         },
         "counts": {"notices": n, "pages": pages},
         "fonts_sha256": _font_hashes(cfg.templates_dir),
+        # Every dataset carries the provenance of its tagline translations.
+        "tagline_translations": cfg.tagline_translations.model_dump(mode="json"),
         "libraries": {
             "python": platform.python_version(),
             **{lib: version(lib) for lib in LIBRARIES},

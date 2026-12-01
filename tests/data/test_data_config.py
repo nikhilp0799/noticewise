@@ -156,6 +156,23 @@ def _rename_type(name: str) -> Callable[[dict[str, Any]], None]:
             "Faker sources none",
         ),
         (
+            _set(
+                "recipient_names",
+                [
+                    {
+                        "kind": "faker",
+                        "locale": "es_MX",
+                        "weight": 1,
+                        "corrections": {"Ana María": "x"},
+                    }
+                ],
+            ),
+            "single non-empty words",
+        ),
+        (_set("tagline_translations.source", "vibes"), "Input should be"),
+        (_set("tagline_translations.reviewed_by_native_speakers", "no"), "valid boolean"),
+        (_set("tagline_translations.languages", ["spanish"]), "ISO 639-1"),
+        (
             _set("recipient_names", [{"kind": "faker", "locale": "english", "weight": 1}]),
             "should match pattern",
         ),
@@ -205,3 +222,15 @@ def test_hash_tree_tracks_content_and_names(tmp_path: Path) -> None:
     assert hash_tree(tmp_path / "a") == first
     (tmp_path / "a" / "x.txt").write_text("two", encoding="utf-8")
     assert hash_tree(tmp_path / "a") != first
+
+
+def test_tagline_languages_match_the_template(data_cfg: DataConfig) -> None:
+    """The provenance record must list exactly the languages the taglines are written in."""
+    import re
+
+    template = (data_cfg.templates_dir / "_shared" / "boilerplate.html.j2").read_text(
+        encoding="utf-8"
+    )
+    langs = set(re.findall(r'<tr lang="([a-z]{2})">', template)) - {"en"}
+    assert langs == set(data_cfg.tagline_translations.languages)
+    assert data_cfg.tagline_translations.reviewed_by_native_speakers is False

@@ -162,12 +162,15 @@ def draw_name(rng: random.Random, seed: int, sources: tuple[NameSource, ...]) ->
     """(name, locale). The source is chosen by weight; Faker is re-seeded from ``seed``."""
     source = rng.choices(sources, weights=[s.weight for s in sources])[0]
     if source.kind == "lists":
-        return f"{rng.choice(source.given)} {rng.choice(source.family)}", source.locale
-    fake = _faker(source.locale)
-    fake.seed_instance(seed)
-    if source.kind == "faker_romanized":
-        return f"{fake.first_romanized_name()} {fake.last_romanized_name()}", source.locale
-    return f"{fake.first_name()} {fake.last_name()}", source.locale
+        name = f"{rng.choice(source.given)} {rng.choice(source.family)}"
+    else:
+        fake = _faker(source.locale)
+        fake.seed_instance(seed)
+        if source.kind == "faker_romanized":
+            name = f"{fake.first_romanized_name()} {fake.last_romanized_name()}"
+        else:
+            name = f"{fake.first_name()} {fake.last_name()}"
+    return source.correct(name), source.locale
 
 
 def next_business_day(day: date) -> date:
