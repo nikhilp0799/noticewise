@@ -8,15 +8,15 @@ Built to mirror the full working stack of an AI engineer: *data → vision → s
 
 ---
 
-## Current build status (updated 2026-11-29)
+## Current build status (updated 2026-11-30)
 
 **This README doubles as the build plan.** It explains *why* each step matters and what "done" looks like. Each step section is tagged with its real status, and every result reported here will be a measured number from a real run — including the ones that come out badly.
 
 | Status | Steps |
 |---|---|
 | **Done** | 0 (environment) |
-| **In progress** | 1 (user research) |
-| **Not started** | 2–15 |
+| **In progress** | 1 (user research), 2 (dataset: part 2A, the synthetic notice generator, is built) |
+| **Not started** | 3–15 |
 
 **Findings so far:** none yet. This section will hold real results only, the same standard as [eqd-risk-engine](https://github.com/nikhilp0799/eqd-risk-engine): honest numbers, wrong first guesses kept on the record next to their corrections.
 
@@ -246,7 +246,7 @@ Notes are stored anonymised in `research/`. Scope decisions in later steps cite 
 
 ## Step 2 — Notice dataset and ground truth
 
-**Status: not started.**
+**Status: in progress.** Part 2A (items 1–2: templates and synthetic fill) is built; photos, augmentation, audio, DVC and splits are not started. Plan and decisions: [docs/plans/step2a_notice_generator.md](docs/plans/step2a_notice_generator.md).
 
 There is no public dataset of real people's benefit letters, and there should not be. So:
 
@@ -261,6 +261,14 @@ There is no public dataset of real people's benefit letters, and there should no
 - Versioned dataset (DVC) with a data card.
 - Every field of every test image has ground truth and a bounding box.
 - Split leakage check passes (no template shared between train and test).
+
+**2A result (2026-11-30, measured):**
+- `noticewise data generate --n 200 --seed 0` wrote 200 notices (280 pages, 40 per layout) in 33.7 s, about 0.17 s per notice, with 216 MB peak memory, on an Apple Silicon laptop at 150 DPI.
+- The run holds 4,784 labelled fields (23.9 per notice) and 5,259 boxes. 442 fields are printed more than once; only 7 occurrences wrap onto a second line.
+- Every date carries a role: `response_deadline`, `hearing_request_deadline`, `coverage_end_date`, `notice_date`, `printed_date`, `date_of_birth`. Each notice prints 4–6 dates.
+- The same seed produces byte-identical PDFs, PNGs, `ground_truth.jsonl` and manifest on the same machine.
+- Across machines, boxes are compared to a committed golden file within 0.5 pt. That comparison has not run on CI yet.
+- There is one notice type (`coverage_renewal_request`) with five layouts. All are in English.
 
 ---
 

@@ -1,13 +1,13 @@
 .DEFAULT_GOAL := help
-.PHONY: help install lint format format-check typecheck test check doctor clean
+.PHONY: help install lint format format-check typecheck test check doctor golden clean
 
 UV ?= uv
 
 help: ## Show available targets
 	@grep -E '^[a-z-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  %-13s %s\n", $$1, $$2}'
 
-install: ## Create .venv and install runtime + dev dependencies from uv.lock
-	$(UV) sync
+install: ## Create .venv and install runtime + dev deps + all extras from uv.lock
+	$(UV) sync --all-extras
 	@echo "Git hooks are not installed by this target. Run 'uv run pre-commit install' yourself."
 
 lint: ## Lint with ruff
@@ -30,6 +30,10 @@ check: lint format-check typecheck test ## Everything CI runs
 
 doctor: ## Report Python, OS/arch, accelerators and external tools
 	$(UV) run noticewise doctor
+
+golden: ## Regenerate tests/data/golden/ground_truth_s0_n5.jsonl (commit the result deliberately)
+	$(UV) run noticewise data generate --n 5 --seed 0 --out data/synthetic/_golden --overwrite
+	cp data/synthetic/_golden/ground_truth.jsonl tests/data/golden/ground_truth_s0_n5.jsonl
 
 clean: ## Remove caches and build artefacts (keeps .venv)
 	rm -rf .mypy_cache .ruff_cache .pytest_cache .hypothesis .coverage .coverage.* htmlcov coverage.xml build dist

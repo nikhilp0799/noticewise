@@ -1,0 +1,15 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>{{ title }}</title>
+{# Fixed dates keep the PDF byte-identical between runs. #}
+<meta name="dcterms.created" content="{{ created }}">
+<meta name="dcterms.modified" content="{{ created }}">
+<link rel="stylesheet" href="../../_shared/base.css">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+{% block content %}{% endblock %}
+</body>
+</html>

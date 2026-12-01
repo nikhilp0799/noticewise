@@ -1,0 +1,6 @@
+description: Two-page pre-filled renewal form. Cover page with respond-by date and contacts; page 2 shows the answers on file with correction boxes and the full SSN.
+pages: 2
+date_format: numeric
+phone_format: paren
+ssn_display: full
+inspired_by: C

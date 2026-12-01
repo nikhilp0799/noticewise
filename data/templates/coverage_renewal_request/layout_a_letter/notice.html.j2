@@ -1,0 +1,55 @@
+{% extends "_shared/base.html.j2" %}
+{% block content %}
+<div class="page">
+  <header class="letterhead">
+    <div class="seal">WM</div>
+    <div class="agency">
+      <div class="agency-name">{{ agency_name }}</div>
+      <div class="office">{{ f("office_name") }}{% for k in office_address_lines %}<span class="sep">·</span>{{ f(k) }}{% endfor %}</div>
+    </div>
+  </header>
+
+  <section class="top">
+    <div class="recipient">
+      <div>{{ f("recipient_name") }}</div>
+      {% for k in address_lines %}<div>{{ f(k) }}</div>{% endfor %}
+    </div>
+    <table class="meta">
+      <tr><th>Date</th><td>{{ f("notice_date") }}</td></tr>
+      <tr><th>Case number</th><td>{{ f("case_number") }}</td></tr>
+      <tr><th>Letter ID</th><td>{{ f("reference_id") }}</td></tr>
+    </table>
+  </section>
+
+  <h1>Please send us these items by {{ f("response_deadline") }}</h1>
+
+  <p>Dear {{ f("recipient_name") }},</p>
+  <p>It is time to renew your {{ f("program_name") }}. We reviewed the information we already
+  have, and we need a few more items to decide if you can keep your coverage. Please make sure
+  we get copies of the following by {{ f("response_deadline") }}:</p>
+  <ul class="docs">
+    {% for k in requested_documents %}<li>{{ f(k) }}</li>{% endfor %}
+  </ul>
+
+  <h2>Ways to send them</h2>
+  <ol>
+    <li>Upload them through your online account.</li>
+    <li>Mail copies to the address at the top of this letter. Write your case number on every page.</li>
+    <li>Bring them in person to the {{ f("office_name") }}.</li>
+  </ol>
+  <p>Please send copies, not originals. We cannot return papers you send us.</p>
+
+  <h2>If we do not get the items in time</h2>
+  <p>Your coverage could end on {{ f("coverage_end_date") }}. If that happens and you still
+  need coverage, you can apply again at any time.</p>
+
+  <h2>If you think we made a mistake</h2>
+  <p>You have the right to ask for a fair hearing. We must receive your request by
+  {{ f("hearing_request_deadline") }}. You can ask by phone, by mail or in person.</p>
+
+  <footer>
+    <div>Questions? Call us at {{ f("office_phone") }}. If you are deaf or hard of hearing, use TTY {{ f("tty_phone") }}.</div>
+    <div class="pageno">{{ page_label(1) }}</div>
+  </footer>
+</div>
+{% endblock %}

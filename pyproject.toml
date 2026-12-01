@@ -20,6 +20,16 @@ dependencies = [
     "rich>=13.7",
 ]
 
+[project.optional-dependencies]
+# Synthetic notice generation (Step 2A). WeasyPrint and PyMuPDF are pinned exactly because
+# glyph positions, and therefore ground-truth boxes, depend on their versions.
+data = [
+    "jinja2>=3.1.4",
+    "faker>=30.0",
+    "weasyprint==70.0",
+    "pymupdf==2.2",
+]
+
 [project.scripts]
 noticewise = "noticewise.cli:app"
 
@@ -78,6 +88,7 @@ docstring-code-format = true
 python_version = "3.11"
 strict = true
 files = ["src"]
+mypy_path = "typings"
 plugins = ["pydantic.mypy"]
 warn_unreachable = true
 
@@ -91,7 +102,15 @@ warn_required_dynamic_aliases = true
 testpaths = ["tests"]
 addopts = ["-ra", "--strict-markers", "--strict-config"]
 xfail_strict = true
-filterwarnings = ["error"]
+filterwarnings = [
+    "error",
+    # PyMuPDF's SWIG-generated bindings emit these while the native module initialises.
+    # Raising them there crashes the interpreter (segfault), so only these exact messages
+    # are ignored; every other warning is still an error.
+    "ignore:builtin type SwigPyPacked has no __module__ attribute:DeprecationWarning",
+    "ignore:builtin type SwigPyObject has no __module__ attribute:DeprecationWarning",
+    "ignore:builtin type swigvarlink has no __module__ attribute:DeprecationWarning",
+]
 
 [tool.coverage.run]
 source = ["noticewise"]

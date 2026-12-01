@@ -1,0 +1,6 @@
+description: One-page notice built around tables. Each requested document has its own due-date cell; a second table lists the other key dates.
+pages: 1
+date_format: long
+phone_format: dash
+ssn_display: none
+inspired_by: D

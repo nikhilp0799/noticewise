@@ -71,6 +71,21 @@ class _Section(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
 
+def resolve_against_root(value: Path, info: ValidationInfo) -> Path:
+    """Field-validator helper: make ``value`` absolute against the project root.
+
+    The root comes from the validation context (``ROOT_CONTEXT_KEY``) when the loader
+    supplies it, otherwise from :func:`find_project_root`.
+    """
+    value = value.expanduser()
+    if value.is_absolute():
+        return value
+    context = info.context if isinstance(info.context, dict) else {}
+    root = context.get(ROOT_CONTEXT_KEY)
+    base = Path(root) if root is not None else find_project_root()
+    return (base / value).resolve()
+
+
 class PathsSettings(_Section):
     """Where data, model weights and logs live. Relative paths are taken from the project root."""
 
@@ -81,13 +96,7 @@ class PathsSettings(_Section):
     @field_validator("data", "models", "logs", mode="after")
     @classmethod
     def _resolve_against_root(cls, value: Path, info: ValidationInfo) -> Path:
-        value = value.expanduser()
-        if value.is_absolute():
-            return value
-        context = info.context if isinstance(info.context, dict) else {}
-        root = context.get(ROOT_CONTEXT_KEY)
-        base = Path(root) if root is not None else find_project_root()
-        return (base / value).resolve()
+        return resolve_against_root(value, info)
 
 
 class LoggingSettings(_Section):
@@ -153,6 +162,25 @@ def resolve_config_path(explicit: Path | None = None, *, root: Path | None = Non
     return base / DEFAULT_CONFIG_RELPATH
 
 
+def read_yaml_mapping(path: Path) -> dict[str, Any]:
+    """Read a YAML file whose top level must be a mapping.
+
+    Raises:
+        ConfigError: if the file cannot be read, is not valid YAML, or is not a mapping.
+    """
+    try:
+        text = path.read_text(encoding="utf-8")
+    except OSError as exc:
+        raise ConfigError(f"cannot read config file {path}: {exc.strerror}") from exc
+    try:
+        raw: Any = yaml.safe_load(text)
+    except yaml.YAMLError as exc:
+        raise ConfigError(f"{path} is not valid YAML: {exc}") from exc
+    if not isinstance(raw, dict):
+        raise ConfigError(f"{path} must contain a YAML mapping at the top level")
+    return raw
+
+
 def load_config(path: Path | None = None, *, root: Path | None = None) -> AppConfig:
     """Load, validate and return the configuration.
 
@@ -161,16 +189,7 @@ def load_config(path: Path | None = None, *, root: Path | None = None) -> AppCon
     """
     project_root = root if root is not None else find_project_root()
     config_path = resolve_config_path(path, root=project_root)
-    try:
-        text = config_path.read_text(encoding="utf-8")
-    except OSError as exc:
-        raise ConfigError(f"cannot read config file {config_path}: {exc.strerror}") from exc
-    try:
-        raw: Any = yaml.safe_load(text)
-    except yaml.YAMLError as exc:
-        raise ConfigError(f"{config_path} is not valid YAML: {exc}") from exc
-    if not isinstance(raw, dict):
-        raise ConfigError(f"{config_path} must contain a YAML mapping at the top level")
+    raw = read_yaml_mapping(config_path)
     try:
         return AppConfig.model_validate(raw, context={ROOT_CONTEXT_KEY: project_root})
     except ValidationError as exc:

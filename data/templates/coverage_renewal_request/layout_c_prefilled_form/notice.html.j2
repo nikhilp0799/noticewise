@@ -1,0 +1,60 @@
+{% extends "_shared/base.html.j2" %}
+{% block content %}
+<div class="page">
+  <header>
+    <div>
+      <div class="agency-name">{{ agency_name }}</div>
+      <div class="title">{{ f("program_name") }} Renewal Form <span class="formno">{{ f("form_number") }}</span></div>
+    </div>
+    <table class="key">
+      <tr><th>Date</th><td>{{ f("notice_date") }}</td></tr>
+      <tr><th>Respond by</th><td class="strong">{{ f("response_deadline") }}</td></tr>
+      <tr><th>Case</th><td>{{ f("case_number") }}</td></tr>
+    </table>
+  </header>
+
+  <div class="recipient">
+    <div>{{ f("recipient_name") }}</div>
+    {% for k in address_lines %}<div>{{ f(k) }}</div>{% endfor %}
+  </div>
+
+  <div class="band"><b>Fill out, sign and return this form.</b> We must get it back by {{ f("response_deadline") }}.
+  The answers we already have are printed on page 2. Fix anything that has changed.</div>
+
+  <div class="row"><div class="lbl">Send these with the form</div>
+    <div class="val"><ul>{% for k in requested_documents %}<li>{{ f(k) }}</li>{% endfor %}</ul></div></div>
+  <div class="row"><div class="lbl">Return it to</div>
+    <div class="val">{{ f("office_name") }}{% for k in office_address_lines %}<br>{{ f(k) }}{% endfor %}</div></div>
+  <div class="row"><div class="lbl">Questions</div>
+    <div class="val">Call {{ f("office_phone") }} · TTY {{ f("tty_phone") }}</div></div>
+  <div class="row"><div class="lbl">If you do not return it</div>
+    <div class="val">Your coverage will end on {{ f("coverage_end_date") }}.</div></div>
+
+  <footer><span>Form ID {{ f("reference_id") }}</span><span>{{ page_label(1) }}</span></footer>
+</div>
+
+<div class="page">
+  <h2>Part 1. About you</h2>
+  <table class="form">
+    <tr><th>Question</th><th>What we have</th><th>Correct? If not, write the right answer</th></tr>
+    <tr><td>Full name</td><td class="pre">{{ f("recipient_name") }}</td><td><span class="box"></span>Yes <span class="line"></span></td></tr>
+    <tr><td>Date of birth</td><td class="pre">{{ f("date_of_birth") }}</td><td><span class="box"></span>Yes <span class="line"></span></td></tr>
+    <tr><td>Social Security number</td><td class="pre">{{ f("ssn") }}</td><td><span class="box"></span>Yes <span class="line"></span></td></tr>
+    <tr><td>Home address</td><td class="pre">{% for k in address_lines %}<div>{{ f(k) }}</div>{% endfor %}</td><td><span class="box"></span>Yes <span class="line"></span></td></tr>
+  </table>
+
+  <h2>Part 2. Income and costs</h2>
+  <table class="form">
+    <tr><th>Item</th><th>What we have</th><th>Correct? If not, write the right amount</th></tr>
+    {% for k in amounts %}<tr><td>{{ label(k) }}</td><td class="pre">{{ f(k) }}</td><td><span class="box"></span>Yes <span class="line"></span></td></tr>{% endfor %}
+  </table>
+
+  <h2>Part 3. Sign</h2>
+  <p>I confirm that the information on this form is true to the best of my knowledge.</p>
+  <div class="sign"><div>Signature</div><div>Date signed</div></div>
+
+  <div class="rights">If you disagree with a decision about your coverage, you can ask for a fair hearing.
+  Ask by {{ f("hearing_request_deadline") }}.</div>
+  <footer><span>Printed {{ f("printed_date") }} · Case {{ f("case_number") }}</span><span>{{ page_label(2) }}</span></footer>
+</div>
+{% endblock %}

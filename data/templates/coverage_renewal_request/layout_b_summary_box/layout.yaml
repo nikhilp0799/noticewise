@@ -1,0 +1,6 @@
+description: Summary box at the top right (notice, date, case, masked SSN, phone, page), deadline headline, information-on-file table.
+pages: 1
+date_format: abbrev
+phone_format: dash
+ssn_display: masked
+inspired_by: B
