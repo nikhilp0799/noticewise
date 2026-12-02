@@ -227,7 +227,7 @@ class IngestSettings(_Frozen):
     min_hull_coverage: float = Field(gt=0, le=1)
     qr_rectify_px: int = Field(ge=100)
     qr_padding: float = Field(ge=0, le=1)
-    max_reprojection_rmse_px: float = Field(gt=0)
+    max_holdout_median_pt: float = Field(gt=0)
     min_blur_laplacian_var: float = Field(ge=0)
     blur_px_per_in: int = Field(ge=20)
     non_planarity_fraction: float = Field(gt=0, lt=1)
@@ -245,6 +245,8 @@ class OcrSettings(_Frozen):
     psm: int = Field(ge=0, le=13)
     px_per_in: int = Field(ge=72)
     padding_pt: float = Field(ge=0)
+    white_border_px: int = Field(ge=0)
+    clear_edge_ink: StrictBool
 
 
 class CalibrationSettings(_Frozen):
@@ -272,19 +274,33 @@ class Provenance(_Frozen):
     note: str = Field(min_length=1)
 
 
+class GroundTruthAccuracy(_Frozen):
+    """Measured accuracy of photo field boxes on real paper (``data audit-photos``)."""
+
+    real_paper_box_error_median_pt: float = Field(gt=0)
+    real_paper_box_error_worst_pt: float = Field(gt=0)
+    evaluation_iou: float = Field(gt=0, le=1)
+    measured_on: str = Field(min_length=1)
+    note: str = Field(min_length=1)
+
+
 class PhotosConfig(_Frozen):
     printsets_dir: Path
     raw_dir: Path
     curated_dir: Path
     simulated_dir: Path
+    audit_dir: Path
     provenance: Provenance
+    ground_truth_accuracy: GroundTruthAccuracy
     printset: PrintsetSettings
     capture: CaptureSettings
     ingest: IngestSettings
     ocr: OcrSettings
     calibration: CalibrationSettings
 
-    @field_validator("printsets_dir", "raw_dir", "curated_dir", "simulated_dir", mode="after")
+    @field_validator(
+        "printsets_dir", "raw_dir", "curated_dir", "simulated_dir", "audit_dir", mode="after"
+    )
     @classmethod
     def _resolve_paths(cls, value: Path, info: ValidationInfo) -> Path:
         return _resolve(value, info)

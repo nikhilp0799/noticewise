@@ -15,7 +15,7 @@ Built to mirror the full working stack of an AI engineer: *data → vision → s
 | Status | Steps |
 |---|---|
 | **Done** | 0 (environment) |
-| **In progress** | 1 (user research), 2 (dataset: 2A synthetic generator and 2B photo pipeline built; real photos not yet taken) |
+| **In progress** | 1 (user research), 2 (dataset: 2A synthetic generator and 2B photo pipeline built; 28-photo real-paper pilot done, full shoot next) |
 | **Not started** | 3–15 |
 
 **Findings so far:** none yet. This section will hold real results only, the same standard as [eqd-risk-engine](https://github.com/nikhilp0799/eqd-risk-engine): honest numbers, wrong first guesses kept on the record next to their corrections.
@@ -248,10 +248,10 @@ Notes are stored anonymised in `research/`. Scope decisions in later steps cite 
 
 **Status: in progress.**
 - Part 2A (items 1–2: templates and synthetic fill) is built.
-- Part 2B (item 3: real photos linked to exact ground truth) has its pipeline built; the real photos have not been taken yet.
+- Part 2B (item 3: real photos linked to exact ground truth) has its pipeline built and a 28-photo pilot on real paper done; the full shoot (200 photos, 11 conditions) is next.
 - Augmentation, audio, DVC and splits are not started.
 
-Plans: [2A](docs/plans/step2a_notice_generator.md), [2B](docs/plans/step2b_photo_capture.md). Capture protocol: [docs/capture_protocol.md](docs/capture_protocol.md).
+Plans: [2A](docs/plans/step2a_notice_generator.md), [2B](docs/plans/step2b_photo_capture.md). Capture protocol: [docs/capture_protocol.md](docs/capture_protocol.md). Ground-truth accuracy: [docs/data_notes.md](docs/data_notes.md).
 
 There is no public dataset of real people's benefit letters, and there should not be. So:
 
@@ -289,6 +289,20 @@ There is no public dataset of real people's benefit letters, and there should no
   - QR identity decodes in 6/6 photos up to Gaussian blur σ = 2.6 px at about 245 px/in, 2/6 at σ = 3.0 and 0/6 at σ = 3.5. Such photos are rejected with a reason.
   - The blur gate's starting threshold is too low to fire on simulated blur, and is not calibrated yet.
   - Gate thresholds are tuned only on a recorded calibration subset of real photos.
+
+**2B pilot on real paper (2026-12-01, 28 phone photos, all `flat_indoor_warm`):**
+- **First ingest: 1 accepted, 27 needs review** (kept as the record). Every flag came from the non-planarity gate (17.5–79.7 px against a 19–23 px limit). No sheet was folded, and every other gate passed on every photo: markers 14/14 on 27 photos, both QR codes read on all 28.
+- **Simulation 0.05 px, real paper 1–3 pt.** `noticewise data audit-photos` aligns every field with the exact render of the printed page. Over 555 field boxes, the true error was 1.1 pt median (4.5 px) and 3.3 pt worst (12.7 px), against 0.05 px median in simulation. The audit's own noise is 0.09 px median, 0.73 px max.
+  - Every box still sits on its own text line. IoU with the true position: median 0.863, min 0.537; 100 % of fields reach IoU ≥ 0.5, 83 % reach 0.75, 36 % reach 0.9.
+  - **Tolerance:** photo ground truth is accurate to about 1.1 pt median and 3.3 pt worst. Score box predictions at **IoU ≥ 0.5**.
+- **Cause: curled edges from shooting on the stack.** The sheets lay on top of the rest of the printed stack. Ten markers fit to 2–3 px, but the top-left one was off by 26 px on average (up to 60 px), and the text appears pulled towards the page centre. The capture protocol now has each sheet lie directly on the table.
+- **Corrected gates**, calibrated on 8 recorded calibration photos only (calibration maximum × 1.3); nothing was tuned on the 20 evaluation photos:
+  - **New box-accuracy gate:** each marker is predicted from the others; the median held-out error must be ≤ 1.79 pt. Real flat paper scores 0.47–1.74 pt, simulated folds 6.1–24 pt.
+  - **Non-planarity** now leaves out each subset's worst marker, so one curled corner can't dominate; the limit is 0.0101 of the page diagonal. RANSAC subsets were tried first and rejected: they scored real flat sheets *higher* and flagged only 6 of 10 simulated folds.
+  - **The inlier-RMSE gate is retired.** It can't exceed the 3 px RANSAC threshold and read *lower* on folds (0.21–1.42 px) than on real flat paper (1.33–1.76 px). All-point RMSE and inlier ratio are now recorded but don't gate.
+  - **OCR crops are cleaned** (binarised, neighbouring-line slivers removed, white border; `--psm 7` kept). On the same 555 fields: exact reads 69.9 % → 82.5 %, mean CER 0.062 → 0.016, empty reads 15 → 0. On the 20 evaluation photos alone: 72.7 % → 82.1 % exact.
+- **Second ingest of the same 28 photos: 27 accepted, 1 needs review.** The flagged photo (12/14 markers) is just over the non-planarity limit (0.0116); its true box error, 2.5 pt worst, is in line with the accepted photos. All 10 simulated trifolds are still flagged, and all 20 simulated flat photos are accepted.
+- `thresholds_calibrated` stays `false` until real trifold and crumpled photos confirm the fold side. The blur gate still can't be calibrated: no blurry real photos yet (2,109–9,957 against a limit of 40).
 
 ---
 

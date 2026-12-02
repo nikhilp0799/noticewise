@@ -28,9 +28,12 @@ import numpy as np
 from noticewise import __version__
 from noticewise.data.photos.config import PAGE_HEIGHT_IN, PAGE_WIDTH_IN, POINTS_PER_IN, PhotosConfig
 from noticewise.data.photos.detect import (
+    HOLDOUT_MIN_FIT_MARKERS,
+    HoldoutError,
     PhotoRejectedError,
     detect_markers,
     fit_homography,
+    holdout_errors,
     hull_coverage,
     project,
     read_qr,
@@ -293,9 +296,17 @@ def process_photo(
     except PhotoRejectedError as exc:
         return Processed(_reject(base, str(exc), Quality(**quality)), None, None)
     matrix = h.matrix
+    holdout = {
+        e.marker_id: e
+        for e in holdout_errors(
+            {i: corners_pt[i] for i in ids}, found, settings.ransac_threshold_px
+        )
+    }
     quality |= {
         "reprojection_rmse_px": round(h.rmse_px, 3),
+        "reprojection_rmse_all_px": round(h.rmse_all_px, 3),
         "inlier_ratio": round(h.inliers / h.points, 4),
+        **_holdout_summary(list(holdout.values())),
     }
     homography = tuple(tuple(round(float(v), 10) for v in row) for row in matrix)
 
@@ -316,7 +327,9 @@ def process_photo(
         and payload.notice_id not in index.printsets[payload.printset_id]
     ):
         qr_reason = f"notice {payload.notice_id} is not in printset {payload.printset_id}"
-    fiducials = _fiducial_observations(matrix, layout, found, qr_results)
+    fiducials = _fiducial_observations(
+        matrix, layout, found, qr_results, {i: e.error_pt for i, e in holdout.items()}
+    )
     if qr_reason is not None or payload is None:
         overlay = draw_overlay(rgb, None, found, settings.overlay_long_side_px)
         return Processed(
@@ -384,6 +397,7 @@ def _fiducial_observations(
     layout: Sheet,
     found: dict[int, np.ndarray],
     qr_results: dict[str, Payload | str],
+    holdout_pt: dict[int, float],
 ) -> dict[str, Any]:
     markers = [
         MarkerObservation(
@@ -394,6 +408,7 @@ def _fiducial_observations(
             polygon_px=_quad(
                 found[m.id] if m.id in found else project(matrix, np.asarray(m.corners_pt))
             ),  # type: ignore[arg-type]
+            holdout_error_pt=round(holdout_pt[m.id], 3) if m.id in holdout_pt else None,
         )
         for m in layout.markers
     ]
@@ -409,12 +424,31 @@ def _fiducial_observations(
     return {"markers": markers, "qr": qr, "footer_px": footer}
 
 
+def _holdout_summary(errors: list[HoldoutError]) -> dict[str, float]:
+    if not errors:
+        return {}
+    pt = [e.error_pt for e in errors]
+    px = [e.error_px for e in errors]
+    return {
+        "holdout_median_pt": round(statistics.median(pt), 3),
+        "holdout_max_pt": round(max(pt), 3),
+        "holdout_median_px": round(statistics.median(px), 2),
+        "holdout_max_px": round(max(px), 2),
+    }
+
+
 def _gate(q: Quality, cfg: PhotosConfig) -> list[str]:
     s = cfg.ingest
     reasons: list[str] = []
-    if q.reprojection_rmse_px is not None and q.reprojection_rmse_px > s.max_reprojection_rmse_px:
+    if q.holdout_median_pt is None:
         reasons.append(
-            f"reprojection error {q.reprojection_rmse_px:.2f} px > {s.max_reprojection_rmse_px} px"
+            f"box accuracy cannot be checked: {q.markers_found} markers found, "
+            f"need {HOLDOUT_MIN_FIT_MARKERS + 1}"
+        )
+    elif q.holdout_median_pt > s.max_holdout_median_pt:
+        reasons.append(
+            f"boxes may be off: markers land {q.holdout_median_pt:.2f} pt (median) from where "
+            f"the other markers put them > {s.max_holdout_median_pt} pt"
         )
     if q.blur_laplacian_var is not None and q.blur_laplacian_var < s.min_blur_laplacian_var:
         reasons.append(
@@ -524,7 +558,7 @@ def propose_calibration(records: list[PhotoRecord], per_condition: int) -> list[
 
 def _config_sha(cfg: PhotosConfig) -> str:
     dumped = cfg.model_dump(mode="json")
-    for key in ("printsets_dir", "raw_dir", "curated_dir", "simulated_dir"):
+    for key in ("printsets_dir", "raw_dir", "curated_dir", "simulated_dir", "audit_dir"):
         dumped[key] = Path(dumped[key]).name
     return hashlib.sha256(
         json.dumps(dumped, sort_keys=True, separators=(",", ":")).encode()
@@ -579,6 +613,7 @@ def ingest_photos(
             "generator": "noticewise.data.photos.ingest",
             "noticewise_version": __version__,
             "provenance": cfg.provenance.model_dump(mode="json"),
+            "ground_truth_accuracy": cfg.ground_truth_accuracy.model_dump(mode="json"),
             "photos_config_sha256": _config_sha(cfg),
             "thresholds": cfg.ingest.model_dump(mode="json"),
             "ocr": {**cfg.ocr.model_dump(mode="json"), "ran": ocr_enabled, "tesseract": tesseract},

@@ -97,7 +97,7 @@ def _marker(raw: dict[str, Any], mid: int, **update: float) -> None:
         (lambda r: r["printset"].update(min_markers_per_panel=6), "trifold panel 'top' has 5"),
         (lambda r: r["capture"]["conditions"].reverse(), "destructive conditions"),
         (
-            lambda r: r["calibration"].update(thresholds_calibrated=True),
+            lambda r: r["calibration"].update(thresholds_calibrated=True, photo_ids=[]),
             "needs the calibration photo_ids",
         ),
         (lambda r: r["calibration"].update(photo_ids=["IMG_0001"]), "ph_<12 hex>"),

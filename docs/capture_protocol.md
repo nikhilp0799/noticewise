@@ -51,7 +51,7 @@ data/photos/raw/<condition>/
 
 | # | Folder | Photos | How |
 |---|---|---|---|
-| 1 | `flat_daylight` | 24 | Sheet flat on a plain table by a window; phone held above it, roughly parallel to the page |
+| 1 | `flat_daylight` | 24 | One sheet flat on a plain table by a window; phone held above it, roughly parallel to the page |
 | 2 | `flat_indoor_warm` | 20 | Same, at night under a warm lamp; no daylight |
 | 3 | `dim` | 18 | One weak light (hallway or bedside lamp); let the phone choose Night mode if it wants |
 | 4 | `flash_glare` | 18 | Flash forced on, phone square to the page, so a glare spot lands on the paper |
@@ -67,6 +67,11 @@ That is **200 photos**, about 2.7 per sheet. Tick each sheet in `checklist.md` a
 
 **For every photo:**
 
+- **Lay the sheet directly on the table, never on top of the other printed sheets.** In the
+  pilot, sheets photographed on the stack had lifted, curled edges, and that put the field
+  boxes 1–3 pt off (see [data notes](data_notes.md)). Keep the rest of the stack out of
+  the frame. Smooth a curled sheet flat with your hand first; your hand stays out of the
+  photo.
 - **Only the paper in frame.** No people, faces, hands beyond an edge, screens, mail, IDs,
   or any real document in the background.
 - **One sheet per photo.** Two sheets in a frame are rejected.
@@ -97,8 +102,8 @@ It writes `data/photos/curated/`:
 - `overlays/<photo_id>.jpg`: the photo with every mapped field box drawn on it;
 - `photo_ground_truth.jsonl`: one record per photo, including notice, page, field boxes
   (quadrilateral and bounding box), marker and QR regions, and quality metrics;
-- `review.md`: a summary table, and every photo that was rejected or needs review, with
-  the reason and its overlay;
+- `review.md`: a summary table, every photo that was rejected or needs review (with the
+  reason and its overlay), and the box-accuracy check for every photo;
 - `ingest_manifest.json`: thresholds, versions, counts and the calibration subset.
 
 Running it again on the same raw folder gives the same output, so add photos and re-run
@@ -107,13 +112,27 @@ freely. Your raw photos are never changed or deleted.
 ## 5. Review and calibrate
 
 1. Open `review.md` in VS Code's Markdown preview and look at the overlays it lists.
-2. **Calibration subset.** After the first real batch (about 20 photos), `review.md`
-   proposes a fixed set of photo ids, two per condition. Copy them into
-   `configs/photos.yaml` under `calibration.photo_ids`.
-   - Gate thresholds may be tuned **only** on these photos.
-   - Set `thresholds_calibrated: true` once they are tuned.
+2. **Measure the true box error:**
+
+   ```
+   uv run noticewise data audit-photos
+   ```
+
+   It aligns every field of every photo with the exact printed page and writes
+   `data/photos/audit/audit.md`: box error and IoU per photo and per field, split by
+   calibration and evaluation, plus the audit's own noise floor measured on simulated
+   photos.
+3. **Calibration subset.**
+   - The pilot's 8 photos are recorded in `configs/photos.yaml` under
+     `calibration.photo_ids`.
+   - For each new condition, `review.md` proposes two photo ids (by hash); add them to
+     the list.
+   - Gate thresholds may be tuned **only** on these photos, by the rule in the plan
+     (calibration maximum × 1.3).
+   - Set `thresholds_calibrated: true` once the fold conditions (`trifold_creases`,
+     `crumpled_flattened`) have confirmed the fold side.
    - Every other photo is marked `split: evaluation` and must never be used for tuning.
-3. Rejected photos can simply be retaken: put the new file in the same folder and re-run.
+4. Rejected photos can simply be retaken: put the new file in the same folder and re-run.
 
 ## Privacy
 

@@ -27,6 +27,7 @@ ADAPTIVE_BLOCK_DIVISOR: Final = 12
 RANSAC_MAX_ITERS: Final = 5000
 RANSAC_CONFIDENCE: Final = 0.999
 CORNERS_PER_MARKER: Final = 4
+HOLDOUT_MIN_FIT_MARKERS: Final = 3
 
 
 class PhotoRejectedError(Exception):
@@ -38,7 +39,8 @@ class Homography:
     matrix: np.ndarray  # 3x3, sheet points -> photo pixels
     inliers: int
     points: int
-    rmse_px: float
+    rmse_px: float  # over the RANSAC inliers only, so it can never exceed the RANSAC threshold
+    rmse_all_px: float  # over every marker corner, outliers included
 
 
 def detect_markers(
@@ -90,15 +92,64 @@ def find_homography(
 
 
 def fit_homography(sheet_pts: np.ndarray, photo_pts: np.ndarray, threshold_px: float) -> Homography:
-    """RANSAC homography refined on its inliers; RMSE over the inliers."""
+    """RANSAC homography refined on its inliers; RMSE over the inliers and over all points."""
     cv2.setRNGSeed(0)
     matrix, mask = find_homography(sheet_pts, photo_pts, cv2.RANSAC, threshold_px)
     if matrix is None or mask is None:
         raise PhotoRejectedError("homography could not be estimated from the markers")
     inlier = mask.ravel().astype(bool)
-    projected = project(matrix, sheet_pts[inlier])
-    rmse = float(np.sqrt(np.mean(np.sum((projected - photo_pts[inlier]) ** 2, axis=1))))
-    return Homography(matrix, int(inlier.sum()), len(sheet_pts), rmse)
+    sq = np.sum((project(matrix, sheet_pts) - photo_pts) ** 2, axis=1)
+    rmse = float(np.sqrt(np.mean(sq[inlier])))
+    rmse_all = float(np.sqrt(np.mean(sq)))
+    return Homography(matrix, int(inlier.sum()), len(sheet_pts), rmse, rmse_all)
+
+
+@dataclass(frozen=True)
+class HoldoutError:
+    """How far one marker lands from where the other markers predict it."""
+
+    marker_id: int
+    error_pt: float  # mean corner distance on the sheet (points)
+    error_px: float  # mean corner distance in the photo (pixels)
+
+
+def holdout_errors(
+    corners_pt: dict[int, np.ndarray],
+    found: dict[int, np.ndarray],
+    threshold_px: float,
+    min_fit_markers: int = HOLDOUT_MIN_FIT_MARKERS,
+) -> list[HoldoutError]:
+    """Leave-one-marker-out check of the mapping, against exactly known points.
+
+    For each detected marker, the homography is refitted (same RANSAC as the real fit)
+    without it, and the marker's printed corners are mapped through that fit. The distance
+    to the detected corners is a held-out error of the mapping: it is what a field box at
+    that spot of the sheet would be off by. Empty when too few markers remain for a fit.
+    """
+    ids = sorted(found)
+    out: list[HoldoutError] = []
+    if len(ids) - 1 < min_fit_markers:
+        return out
+    for held in ids:
+        rest = [i for i in ids if i != held]
+        try:
+            fit = fit_homography(
+                np.vstack([corners_pt[i] for i in rest]),
+                np.vstack([found[i] for i in rest]),
+                threshold_px,
+            )
+        except PhotoRejectedError:  # pragma: no cover - needs a degenerate marker set
+            continue
+        predicted_px = project(fit.matrix, corners_pt[held])
+        seen_pt = project(np.linalg.inv(fit.matrix), found[held])
+        out.append(
+            HoldoutError(
+                held,
+                float(np.linalg.norm(seen_pt - corners_pt[held], axis=1).mean()),
+                float(np.linalg.norm(predicted_px - found[held], axis=1).mean()),
+            )
+        )
+    return out
 
 
 def project(matrix: np.ndarray, points: np.ndarray) -> np.ndarray:

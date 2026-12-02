@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import io
+import random
 from collections.abc import Callable
 from pathlib import Path
 
@@ -15,7 +16,13 @@ from PIL import Image, ImageCms
 from noticewise.data import pdfops
 from noticewise.data.locate import open_pdf
 from noticewise.data.photos.config import POINTS_PER_IN, PhotosConfig
-from noticewise.data.photos.detect import detect_markers, read_qr
+from noticewise.data.photos.detect import (
+    detect_markers,
+    fit_homography,
+    holdout_errors,
+    project,
+    read_qr,
+)
 from noticewise.data.photos.fiducials import Payload, draw_fiducials
 from noticewise.data.photos.ingest import (
     GROUND_TRUTH_FILE,
@@ -27,12 +34,13 @@ from noticewise.data.photos.ingest import (
 from noticewise.data.photos.load import load_photo
 from noticewise.data.photos.mask import fiducial_mask, inpaint_fiducials
 from noticewise.data.photos.printset import NOTICES_DIR, PrintsetResult
-from noticewise.data.photos.quality import blur_score
+from noticewise.data.photos.quality import blur_score, non_planarity, prepare_for_ocr
 from noticewise.data.photos.schema import PhotoRecord, PrintNotice
 from noticewise.data.photos.simulate import (
     VARIANTS,
     Distortion,
     SimulatedPhoto,
+    base_homography,
     photograph,
     rotate_photo,
 )
@@ -273,6 +281,65 @@ def test_fold_is_flagged_and_flat_is_not(
     assert t.quality.non_planar is True
     assert t.status == "needs_review"
     assert any("not flat" in r for r in t.reasons)
+    # the box-accuracy gate sees the fold too; the flat sheet is far inside it
+    assert f.quality.holdout_median_pt is not None
+    assert t.quality.holdout_median_pt is not None
+    assert f.quality.holdout_median_pt < 0.3
+    assert any("boxes may be off" in r for r in t.reasons)
+    assert f.status == "accepted"
+
+
+CURL_PX = (25.0, 18.0)
+
+
+def test_one_curled_corner_does_not_dominate(print_records: list[PrintNotice]) -> None:
+    """A lifted corner (one marker off) must not read as a fold or wreck the fit."""
+    sheet = print_records[0].sheets[0]
+    truth = base_homography(Distortion(rotation_deg=3, perspective=0.05), random.Random(0))  # noqa: S311
+    corners = {m.id: np.asarray(m.corners_pt, dtype=np.float64) for m in sheet.markers}
+    found = {i: project(truth, c) for i, c in corners.items()}
+    curled = next(m.id for m in sheet.markers if m.name == "top_left")
+    found[curled] = found[curled] + np.array(CURL_PX)
+    ids = sorted(found)
+    fit = fit_homography(
+        np.vstack([corners[i] for i in ids]), np.vstack([found[i] for i in ids]), 3.0
+    )
+    assert fit.rmse_px < 0.01  # the corner is a RANSAC outlier: inlier RMSE cannot see it
+    assert fit.rmse_all_px > 5.0  # the all-point RMSE does
+    held = {e.marker_id: e for e in holdout_errors(corners, found, 3.0)}
+    assert held[curled].error_px == pytest.approx(float(np.hypot(*CURL_PX)), rel=0.02)
+    assert held[curled].error_pt > 5.0
+    others = [e.error_px for i, e in held.items() if i != curled]
+    assert max(others) < 0.01
+    score, per_subset = non_planarity(fit.matrix, found, sheet)
+    assert score < 0.01, per_subset
+    assert {"top_panel", "left_half"} <= set(per_subset)
+
+
+def test_holdout_needs_enough_markers() -> None:
+    corners = {i: np.array([[i, 0], [i + 1, 0], [i + 1, 1], [i, 1]], float) for i in range(3)}
+    assert holdout_errors(corners, corners, 3.0) == []
+
+
+def test_box_accuracy_needs_four_markers(
+    run_ingest: Ingest, sheet_image: Callable[[int], np.ndarray], print_records: list[PrintNotice]
+) -> None:
+    img = sheet_image(1).copy()
+    k = SHEET_DPI / POINTS_PER_IN
+    for m in print_records[0].sheets[0].markers:
+        if m.name in ("top_left", "top_right", "bottom_left"):
+            continue
+        xs = [p[0] for p in m.corners_pt]
+        ys = [p[1] for p in m.corners_pt]
+        img[
+            int(min(ys) * k) - 4 : int(max(ys) * k) + 4, int(min(xs) * k) - 4 : int(max(xs) * k) + 4
+        ] = 255
+    sim = photograph(img, SHEET_DPI, FLAT, seed=9)
+    [rec] = run_ingest({"flat_daylight": [("three.jpg", sim.image)]}).records
+    assert rec.status == "needs_review"
+    assert rec.quality.holdout_median_pt is None
+    assert "box accuracy cannot be checked: 3 markers found, need 4" in rec.reasons
+    assert all(m.holdout_error_pt is None for m in rec.markers)
 
 
 # ------------------------------------------------------------------------- metadata
@@ -398,15 +465,34 @@ def test_calibration_split_and_foreign_output(
         raw / "a.jpg", quality=95
     )
     out = tmp_path / "curated"
+
+    def with_ids(*ids: str, calibrated: bool = False) -> PhotosConfig:
+        cal = photos_cfg.calibration.model_copy(
+            update={"photo_ids": ids, "thresholds_calibrated": calibrated}
+        )
+        return photos_cfg.model_copy(update={"calibration": cal})
+
     first = ingest_photos(
-        photos_cfg, raw=tmp_path / "raw", out=out, printsets=[printset.out], ocr=False
+        with_ids(), raw=tmp_path / "raw", out=out, printsets=[printset.out], ocr=False
     )
+    review = (out / "review.md").read_text(encoding="utf-8")
+    assert "**not calibrated yet**" in review
+    assert "## Calibration subset (proposed)" in review
     pid = first.records[0].photo_id
-    cfg = photos_cfg.model_copy(
-        update={"calibration": photos_cfg.calibration.model_copy(update={"photo_ids": (pid,)})}
-    )
+    cfg = with_ids(pid)
     second = ingest_photos(cfg, raw=tmp_path / "raw", out=out, printsets=[printset.out], ocr=False)
     assert second.records[0].split == "calibration"
+    review = (out / "review.md").read_text(encoding="utf-8")
+    assert "**partly calibrated**: set on 1 recorded" in review
+    assert "## Calibration subset (proposed)" not in review  # its condition is covered
+    ingest_photos(
+        with_ids(pid, calibrated=True),
+        raw=tmp_path / "raw",
+        out=out,
+        printsets=[printset.out],
+        ocr=False,
+    )
+    assert "Gate thresholds are **calibrated**." in (out / "review.md").read_text("utf-8")
     foreign = tmp_path / "foreign"
     foreign.mkdir()
     (foreign / "keep.txt").write_text("x", encoding="utf-8")
@@ -467,6 +553,26 @@ def test_ocr_alignment_check(
         {"raw": q.ocr_median_cer, "normalized": q.ocr_median_cer_normalized, "fields": len(read)},
     )
     assert q.ocr_median_cer_normalized <= 0.15
+
+
+def test_ocr_crop_cleaning_removes_neighbours(photos_cfg: PhotosConfig) -> None:
+    crop = np.full((60, 220), 200, np.uint8)
+    cv2.putText(crop, "AB12", (40, 42), cv2.FONT_HERSHEY_SIMPLEX, 1.0, 30, 2)
+    crop[0:4, 20:200] = 30  # descenders of the line above, cut by the crop
+    crop[28:40, 0:6] = 30  # the end of the previous word
+    border = photos_cfg.ocr.white_border_px
+    out = prepare_for_ocr(crop, photos_cfg.ocr)
+    assert out.shape == (60 + 2 * border, 220 + 2 * border)
+    inner = out[border:-border, border:-border]
+    assert (inner[0:4, 20:200] == 255).all()
+    assert (inner[28:40, 0:6] == 255).all()
+    assert (inner[15:45, 40:150] == 0).sum() > 200  # the field itself is kept
+    assert set(np.unique(out)) <= {0, 255}
+    # light text on a dark band comes out dark on white, like everything else
+    flipped = prepare_for_ocr(255 - crop, photos_cfg.ocr)
+    assert (flipped == 255).mean() > 0.8
+    keep = photos_cfg.ocr.model_copy(update={"clear_edge_ink": False})
+    assert (prepare_for_ocr(crop, keep)[border : border + 4, border + 20 : border + 200] == 0).all()
 
 
 def test_blur_score_drops_with_blur(

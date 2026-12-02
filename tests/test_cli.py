@@ -179,6 +179,30 @@ def test_printset_simulate_and_ingest_commands(tmp_path: Path) -> None:
     assert result.exit_code == 0, result.output
     assert "ingested 1 photos (accepted 1" in result.output
     assert (out / "review.md").is_file()
+    audit = tmp_path / "audit"
+    result = runner.invoke(
+        app,
+        [
+            "data",
+            "audit-photos",
+            "--curated",
+            str(out),
+            "--printset",
+            str(ps),
+            "--out",
+            str(audit),
+        ],
+    )
+    assert result.exit_code == 0, result.output
+    assert "audited 1 photos" in result.output
+    assert "audit noise (simulated flat photos)" in result.output
+    assert (audit / "audit.md").is_file()
+    no_ingest = runner.invoke(
+        app,
+        ["data", "audit-photos", "--curated", str(tmp_path / "nothing"), "--printset", str(ps)],
+    )
+    assert no_ingest.exit_code == 1
+    assert "run data ingest-photos first" in no_ingest.output
 
     again = runner.invoke(app, ["data", "printset", "--n", "1", "--seed", "3", "--out", str(ps)])
     assert again.exit_code == 1
@@ -215,6 +239,7 @@ def test_photo_commands_without_the_vision_extra(
         ["data", "printset", "--out", str(tmp_path / "p")],
         ["data", "ingest-photos", "--out", str(tmp_path / "c")],
         ["data", "simulate-photos", "--printset", str(tmp_path)],
+        ["data", "audit-photos", "--out", str(tmp_path / "a")],
     ):
         result = runner.invoke(app, args)
         assert result.exit_code == 1, args

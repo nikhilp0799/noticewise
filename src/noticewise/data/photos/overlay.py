@@ -78,7 +78,8 @@ def draw_overlay(
         q = record.quality
         text = (
             f"{record.photo_id} {status} | {record.condition} | "
-            f"markers {q.markers_found}/{q.markers_expected} | rmse {q.reprojection_rmse_px} | "
+            f"markers {q.markers_found}/{q.markers_expected} | "
+            f"held-out {q.holdout_median_pt} pt | "
             f"blur {q.blur_laplacian_var} | nonplanar {q.non_planarity_px}"
         )
     else:
