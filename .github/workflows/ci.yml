@@ -70,3 +70,4 @@ jobs:
           uv run noticewise data printset --n 2 --seed 0 --out "$RUNNER_TEMP/printset"
           uv run noticewise data simulate-photos --printset "$RUNNER_TEMP/printset" --out "$RUNNER_TEMP/raw"
           uv run noticewise data ingest-photos --raw "$RUNNER_TEMP/raw" --out "$RUNNER_TEMP/curated" --printset "$RUNNER_TEMP/printset"
+          uv run noticewise data audit-photos --curated "$RUNNER_TEMP/curated" --printset "$RUNNER_TEMP/printset" --out "$RUNNER_TEMP/audit"

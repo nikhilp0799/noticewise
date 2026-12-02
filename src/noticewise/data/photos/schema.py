@@ -113,6 +113,9 @@ class MarkerObservation(_Frozen):
     panel: Panel
     detected: bool
     polygon_px: Quad  # detected corners, or the projection when not detected
+    # Leave-one-marker-out error (sheet points): how far this marker lands from where the
+    # other markers predict it. None when the marker was not detected or too few were.
+    holdout_error_pt: float | None = Field(default=None, ge=0)
 
 
 class QrObservation(_Frozen):
@@ -125,8 +128,14 @@ class Quality(_Frozen):
     markers_found: int = Field(ge=0)
     markers_expected: int = Field(ge=1)
     hull_coverage: float = Field(ge=0)
-    reprojection_rmse_px: float | None = None
+    reprojection_rmse_px: float | None = None  # RANSAC inliers only (bounded by the threshold)
+    reprojection_rmse_all_px: float | None = None  # every marker corner, outliers included
     inlier_ratio: float | None = None
+    # Box accuracy: leave-one-marker-out error over the detected markers (see detect.py).
+    holdout_median_pt: float | None = None
+    holdout_max_pt: float | None = None
+    holdout_median_px: float | None = None
+    holdout_max_px: float | None = None
     blur_laplacian_var: float | None = None
     non_planar: bool | None = None
     non_planarity_px: float | None = None
@@ -171,3 +180,43 @@ class PhotoRecord(_Frozen):
         if self.status == "needs_review" and not self.reasons:
             raise ValueError("a needs-review photo needs at least one reason")
         return self
+
+
+# ------------------------------------------------------------------------- audit
+
+
+class FieldAudit(_Frozen):
+    """True error of one mapped field box, from aligning the photo with the exact render.
+
+    ``dx_pt``/``dy_pt``: where the printed text actually sits relative to its box, in sheet
+    points (positive = right/down). ``iou``: overlap of the box with the box moved there.
+    """
+
+    photo_id: str = Field(pattern=r"^ph_[0-9a-f]{12}$")
+    path: str
+    role: str
+    occurrence: int = Field(ge=0)
+    line: int = Field(ge=0)
+    dx_pt: float
+    dy_pt: float
+    error_pt: float = Field(ge=0)
+    error_px: float = Field(ge=0)
+    iou: float = Field(ge=0, le=1)
+    response: float  # phase-correlation peak; low values are not trusted
+
+
+class PhotoAudit(_Frozen):
+    photo_id: str = Field(pattern=r"^ph_[0-9a-f]{12}$")
+    source_file: str
+    condition: str
+    split: Split
+    status: Status
+    fields_measured: int = Field(ge=0)
+    fields_unmeasured: int = Field(ge=0)
+    error_median_pt: float | None = None
+    error_max_pt: float | None = None
+    error_median_px: float | None = None
+    error_max_px: float | None = None
+    iou_median: float | None = None
+    iou_min: float | None = None
+    holdout_median_pt: float | None = None  # ingest's gate metric, for comparison

@@ -288,3 +288,65 @@ def data_ingest_photos(
         f"skipped {len(result.skipped)}) in {elapsed:.1f}s"
     )
     typer.echo(f"review: {result.out / 'review.md'}")
+
+
+@data_app.command("audit-photos")
+def data_audit_photos(
+    curated: Annotated[
+        Path | None,
+        typer.Option("--curated", file_okay=False, help="Default: data/photos/curated."),
+    ] = None,
+    printset: Annotated[
+        list[Path] | None,
+        typer.Option(
+            "--printset",
+            file_okay=False,
+            help="Printset folder(s). Default: all under data/printsets.",
+        ),
+    ] = None,
+    out: Annotated[
+        Path | None, typer.Option("--out", file_okay=False, help="Default: data/photos/audit.")
+    ] = None,
+    noise_check: Annotated[
+        bool,
+        typer.Option(
+            "--noise-check/--no-noise-check",
+            help="Also audit simulated photos to measure the audit's own noise.",
+        ),
+    ] = True,
+) -> None:
+    """Measure the true error and IoU of every field box against the printed page."""
+    try:
+        from noticewise.data.photos.audit import AuditError, audit_photos
+        from noticewise.data.photos.config import load_photos_config
+        from noticewise.data.photos.ingest import IngestError
+    except ImportError as exc:
+        typer.echo(f"error: {exc.name or exc} is not installed; {VISION_EXTRA_HINT}", err=True)
+        raise typer.Exit(code=1) from exc
+    try:
+        result = audit_photos(
+            load_photos_config(),
+            curated=curated,
+            printsets=printset,
+            out=out,
+            with_noise_check=noise_check,
+        )
+    except (ConfigError, AuditError, IngestError) as exc:
+        typer.echo(f"error: {exc}", err=True)
+        raise typer.Exit(code=1) from exc
+    overall = result.summary["all"]
+    typer.echo(f"audited {len(result.photos)} photos, {overall['fields']} field boxes")
+    if overall["fields"]:
+        err, iou = overall["error_pt"], overall["iou"]
+        typer.echo(
+            f"box error: median {err['median']} pt, max {err['max']} pt; "
+            f"IoU median {iou['median']}, min {iou['min']}, "
+            f">= 0.5: {iou['at_least']['0.5']:.0%}"
+        )
+    noise = result.summary["noise_check"]
+    if noise is not None and noise["fields"]:
+        typer.echo(
+            f"audit noise (simulated flat photos): median {noise['error_px']['median']} px, "
+            f"max {noise['error_px']['max']} px"
+        )
+    typer.echo(f"report: {result.out / 'audit.md'}")
