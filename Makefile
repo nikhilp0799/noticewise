@@ -1,5 +1,5 @@
 .DEFAULT_GOAL := help
-.PHONY: help install lint format format-check typecheck test check doctor golden clean
+.PHONY: help install lint format format-check typecheck test check doctor golden dataset repro clean
 
 UV ?= uv
 
@@ -34,6 +34,12 @@ doctor: ## Report Python, OS/arch, accelerators and external tools
 golden: ## Regenerate tests/data/golden/ground_truth_s0_n5.jsonl (commit the result deliberately)
 	$(UV) run noticewise data generate --n 5 --seed 0 --out data/synthetic/_golden --overwrite
 	cp data/synthetic/_golden/ground_truth.jsonl tests/data/golden/ground_truth_s0_n5.jsonl
+
+dataset: ## Build splits, train-only augmentation and questions (no DVC)
+	$(UV) run noticewise data build-dataset
+
+repro: ## Rebuild every changed data stage with DVC (local store only, never stages git)
+	DVC_NO_ANALYTICS=1 $(UV) run --group dvc dvc repro
 
 clean: ## Remove caches and build artefacts (keeps .venv)
 	rm -rf .mypy_cache .ruff_cache .pytest_cache .hypothesis .coverage .coverage.* htmlcov coverage.xml build dist

@@ -3,6 +3,8 @@
 /data/**
 !/data/**/
 !/data/**/.gitkeep
+# DVC pointer files for tracked data (e.g. data/photos/raw.dvc) are source: track them.
+!/data/**/*.dvc
 # Notice templates, their fonts and SOURCES.md are source code, not data: track them.
 !/data/templates/**
 

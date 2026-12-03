@@ -156,7 +156,7 @@ def _quad(points: np.ndarray) -> tuple[tuple[float, float], ...]:
     return tuple((round(float(x), ROUND), round(float(y), ROUND)) for x, y in points)
 
 
-def _visible(quad: np.ndarray, width: int, height: int) -> tuple[str, float]:
+def visibility(quad: np.ndarray, width: int, height: int) -> tuple[str, float]:
     frame = np.array([[0, 0], [width, 0], [width, height], [0, height]], dtype=np.float32)
     area = abs(float(cv2.contourArea(quad.astype(np.float32))))
     if area <= 0:
@@ -188,7 +188,7 @@ def map_fields(
             x0, y0 = place.apply(box.x0, box.y0)
             x1, y1 = place.apply(box.x1, box.y1)
             quad = project(matrix, np.array(rect_quad((x0, y0, x1, y1))))
-            in_frame, fraction = _visible(quad, width, height)
+            in_frame, fraction = visibility(quad, width, height)
             single_line = lines_per_occurrence[box.occurrence] == 1
             result = ocr((x0, y0, x1, y1), f.text) if single_line and in_frame == "full" else None
             out.append(

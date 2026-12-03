@@ -53,6 +53,9 @@ dev = [
     "pre-commit>=3.7",
     "types-PyYAML>=6.0",
 ]
+dvc = [
+    "dvc==3.67.1",
+]
 
 [build-system]
 requires = ["hatchling"]

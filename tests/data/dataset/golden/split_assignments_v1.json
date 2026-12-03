@@ -1,0 +1,186 @@
+{
+  "salt": "noticewise-split-v1",
+  "version": 1,
+  "assignments": [
+    {
+      "notice_id": "s0-000000",
+      "layout": "layout_a_letter",
+      "split": "test",
+      "hash_u": 0.9624757960901351
+    },
+    {
+      "notice_id": "s0-000001",
+      "layout": "layout_b_summary_box",
+      "split": "val",
+      "hash_u": 0.7770709046435685
+    },
+    {
+      "notice_id": "s0-000002",
+      "layout": "layout_c_prefilled_form",
+      "split": "train",
+      "hash_u": 0.24866772241220692
+    },
+    {
+      "notice_id": "s0-000003",
+      "layout": "layout_d_action_table",
+      "split": "train",
+      "hash_u": 0.3854890631999515
+    },
+    {
+      "notice_id": "s0-000004",
+      "layout": "layout_e_two_column",
+      "split": "test_unseen_layout",
+      "hash_u": null
+    },
+    {
+      "notice_id": "s0-000005",
+      "layout": "layout_f_staggered_table",
+      "split": "test",
+      "hash_u": 0.9256211374533098
+    },
+    {
+      "notice_id": "s0-000006",
+      "layout": "layout_a_letter",
+      "split": "train",
+      "hash_u": 0.24008177156677268
+    },
+    {
+      "notice_id": "s0-000007",
+      "layout": "layout_b_summary_box",
+      "split": "train",
+      "hash_u": 0.09680062709502389
+    },
+    {
+      "notice_id": "s0-000008",
+      "layout": "layout_c_prefilled_form",
+      "split": "test",
+      "hash_u": 0.8366408114231667
+    },
+    {
+      "notice_id": "s0-000009",
+      "layout": "layout_d_action_table",
+      "split": "test",
+      "hash_u": 0.9144466266803594
+    },
+    {
+      "notice_id": "s0-000010",
+      "layout": "layout_e_two_column",
+      "split": "test_unseen_layout",
+      "hash_u": null
+    },
+    {
+      "notice_id": "s0-000011",
+      "layout": "layout_f_staggered_table",
+      "split": "train",
+      "hash_u": 0.5287803161071868
+    },
+    {
+      "notice_id": "s0-000012",
+      "layout": "layout_a_letter",
+      "split": "test",
+      "hash_u": 0.95589499080873
+    },
+    {
+      "notice_id": "s0-000013",
+      "layout": "layout_b_summary_box",
+      "split": "train",
+      "hash_u": 0.43506262015460917
+    },
+    {
+      "notice_id": "s0-000014",
+      "layout": "layout_c_prefilled_form",
+      "split": "train",
+      "hash_u": 0.25694865942034406
+    },
+    {
+      "notice_id": "s0-000015",
+      "layout": "layout_d_action_table",
+      "split": "train",
+      "hash_u": 0.3201621209329481
+    },
+    {
+      "notice_id": "s0-000016",
+      "layout": "layout_e_two_column",
+      "split": "test_unseen_layout",
+      "hash_u": null
+    },
+    {
+      "notice_id": "s0-000017",
+      "layout": "layout_f_staggered_table",
+      "split": "train",
+      "hash_u": 0.29658650642138024
+    },
+    {
+      "notice_id": "s0-000018",
+      "layout": "layout_a_letter",
+      "split": "train",
+      "hash_u": 0.1673180835980622
+    },
+    {
+      "notice_id": "s0-000019",
+      "layout": "layout_b_summary_box",
+      "split": "train",
+      "hash_u": 0.21063036470143695
+    },
+    {
+      "notice_id": "s0-000020",
+      "layout": "layout_c_prefilled_form",
+      "split": "train",
+      "hash_u": 0.4437764013305363
+    },
+    {
+      "notice_id": "s0-000021",
+      "layout": "layout_d_action_table",
+      "split": "val",
+      "hash_u": 0.7809782824788721
+    },
+    {
+      "notice_id": "s0-000022",
+      "layout": "layout_e_two_column",
+      "split": "test_unseen_layout",
+      "hash_u": null
+    },
+    {
+      "notice_id": "s0-000023",
+      "layout": "layout_f_staggered_table",
+      "split": "train",
+      "hash_u": 0.5623982471351598
+    },
+    {
+      "notice_id": "s0-000100",
+      "layout": "layout_e_two_column",
+      "split": "test_unseen_layout",
+      "hash_u": null
+    },
+    {
+      "notice_id": "s0-000199",
+      "layout": "layout_b_summary_box",
+      "split": "val",
+      "hash_u": 0.7641852946819395
+    },
+    {
+      "notice_id": "s0-001000",
+      "layout": "layout_e_two_column",
+      "split": "test_unseen_layout",
+      "hash_u": null
+    },
+    {
+      "notice_id": "s0-054321",
+      "layout": "layout_d_action_table",
+      "split": "train",
+      "hash_u": 2.3996349439700515e-05
+    },
+    {
+      "notice_id": "s0-999999",
+      "layout": "layout_d_action_table",
+      "split": "train",
+      "hash_u": 0.007591808788099402
+    },
+    {
+      "notice_id": "s1-000000",
+      "layout": "layout_a_letter",
+      "split": "train",
+      "hash_u": 0.15224062219017465
+    }
+  ]
+}

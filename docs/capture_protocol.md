@@ -1,4 +1,4 @@
-# Capture protocol: photographing printed notices (Step 2B)
+# Capture protocol: photographing printed notices (Steps 2B and 2C)
 
 You print synthetic notices, photograph them under 11 conditions, and run one command.
 Every photo is then labelled automatically: which notice and page it shows, and where every
@@ -36,6 +36,36 @@ This prints the output folder, by default `data/printsets/printset-s0-n40/`:
 Every sheet carries 14 small square markers and 2 QR codes in its margins, plus a grey
 footer such as `noticewise printset 3fa9c210 | sheet 12/73 | …`. Use the sheet number to
 find sheets from the checklist. Don't cut, cover or write on the margins.
+
+## 1b. Choose the pages for the test splits: the shoot list
+
+Each notice's split (train, val, test, or the unseen-layout test) comes from a hash of its id
+and never changes, whatever you photograph ([Step 2C plan](plans/step2c_dataset.md)). Which
+printed pages you photograph is your choice. Photograph the test pages first so both test
+splits get enough real photos:
+
+```
+uv run noticewise data shoot-list --out data/printsets/printset-s0-n40/shoot_list.md
+```
+
+- **What it lists:** for each test split (`test` and `test_unseen_layout`), the pages of
+  `printset.pdf` to photograph, in priority order. Each row has the notice, its page and
+  layout, the accepted photos it already has, and a suggested set of conditions.
+  - The page number is the sheet number printed in each sheet's footer.
+  - Layouts take turns in the order, so every layout gets photos early.
+- **Target:** 3 accepted photos per condition in each test split (`shoot_list` in
+  `configs/dataset.yaml`). Accepted photos already taken are subtracted; calibration
+  photos don't count.
+- **`partial_crop` is on the list on purpose.** These photos are the only real test cases
+  of a field cut off at the edge of the image, where the right answer is "insufficient
+  evidence".
+- **Folding and crumpling** use a **second printed copy** of the listed page. The "Second
+  copy" column says which pages to print again. The first copy stays flat for the other
+  conditions.
+- **Re-run it after each ingest,** and the list updates.
+
+The printset's `checklist.md` still covers the whole shoot. The shoot list says which pages
+to do first.
 
 ## 2. Photograph
 
@@ -133,6 +163,25 @@ freely. Your raw photos are never changed or deleted.
      `crumpled_flattened`) have confirmed the fold side.
    - Every other photo is marked `split: evaluation` and must never be used for tuning.
 4. Rejected photos can simply be retaken: put the new file in the same folder and re-run.
+   - **Only new photos may join the calibration list.** A photo that is already in the
+     dataset would move from its split to `calibration`. The dataset build refuses that,
+     because existing items never move between splits.
+
+## 6. Version the photos and rebuild the dataset
+
+The raw photos are versioned with DVC, in a local store outside the repository
+(`~/noticewise-dvc-store`). After a batch:
+
+```
+uv run --group dvc dvc add data/photos/raw     # record the new photos
+uv run --group dvc dvc repro                   # ingest, audit, splits, augment, questions
+uv run --group dvc dvc push                    # copy the data into the local store
+uv run noticewise data stats                   # counts per split, condition and question type
+```
+
+`dvc repro` re-runs only the stages whose inputs changed, and never rebuilds the printset:
+it is frozen, because the paper already exists. Commit the updated `data/photos/raw.dvc` and
+`dvc.lock` yourself; DVC is set never to stage anything in git.
 
 ## Privacy
 
