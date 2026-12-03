@@ -29,6 +29,7 @@ from noticewise.data.photos.detect import project
 PAGE_W_PT: Final = PAGE_WIDTH_IN * POINTS_PER_IN
 PAGE_H_PT: Final = PAGE_HEIGHT_IN * POINTS_PER_IN
 MAX_PIXEL: Final = 255.0
+SHADOW_SOFTNESS: Final = 0.02  # width of the shadow edge, as a fraction of the photo
 
 
 @dataclass(frozen=True)
@@ -53,6 +54,12 @@ class Distortion:
     creases_pt: tuple[float, ...] = ()  # fold lines (sheet y, points)
     fold_px: float = 0.0  # displacement of each successive panel's far edge
     background: str = "noise"  # noise | stripes
+    # Photometric only (no pixel moves). Off by default, and draw no random numbers when off,
+    # so photos made without them are unchanged.
+    shadow_strength: float = 0.0  # darkening of a soft-edged region (0 = off)
+    shadow_coverage: float = 0.3  # fraction of the photo the shadow covers
+    illumination: float = 0.0  # brightness falls by up to this across the photo (0 = off)
+    tint: float = 0.0  # > 0 warmer (red up, blue down), < 0 cooler
 
 
 @dataclass
@@ -131,6 +138,30 @@ def panel_homographies(
     return mats, bounds
 
 
+def _directional(shape: tuple[int, int], angle: float) -> np.ndarray:
+    """Position of every pixel along a direction, scaled to [0, 1]."""
+    h, w = shape
+    yy, xx = np.mgrid[0:h, 0:w].astype(np.float64)
+    proj = xx * math.cos(angle) + yy * math.sin(angle)
+    span = float(proj.max() - proj.min())
+    return (proj - proj.min()) / span if span > 0 else np.zeros_like(proj)
+
+
+def _lighting(img: np.ndarray, d: Distortion, rng: random.Random) -> np.ndarray:
+    """Uneven light, a soft shadow edge and a colour tint. Never moves a pixel."""
+    if d.illumination > 0:
+        ramp = _directional(img.shape[:2], rng.uniform(0, 2 * math.pi))
+        img = img * (1 - d.illumination * ramp)[..., None]
+    if d.shadow_strength > 0:
+        ramp = _directional(img.shape[:2], rng.uniform(0, 2 * math.pi))
+        edge = float(np.quantile(ramp, 1 - d.shadow_coverage))
+        soft = 1 / (1 + np.exp(-(ramp - edge) / SHADOW_SOFTNESS))
+        img = img * (1 - d.shadow_strength * soft)[..., None]
+    if d.tint != 0:
+        img = img * np.array([1 + d.tint, 1.0, 1 - d.tint])
+    return img
+
+
 def photograph(
     sheet_rgb: np.ndarray, sheet_px_per_in: int, d: Distortion, seed: int
 ) -> SimulatedPhoto:
@@ -158,6 +189,7 @@ def photograph(
         out = out * (1 - pmask) + panel.astype(np.float64) * pmask
     if d.brightness != 1.0 or d.gamma != 1.0:
         out = MAX_PIXEL * ((out / MAX_PIXEL) ** d.gamma) * d.brightness
+    out = _lighting(out, d, rng)
     if d.blur_sigma > 0:
         out = np.asarray(cv2.GaussianBlur(out, (0, 0), d.blur_sigma), dtype=np.float64)
     if d.noise_std > 0:

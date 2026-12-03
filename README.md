@@ -8,14 +8,14 @@ Built to mirror the full working stack of an AI engineer: *data → vision → s
 
 ---
 
-## Current build status (updated 2026-11-30)
+## Current build status (updated 2026-12-02)
 
 **This README doubles as the build plan.** It explains *why* each step matters and what "done" looks like. Each step section is tagged with its real status, and every result reported here will be a measured number from a real run — including the ones that come out badly.
 
 | Status | Steps |
 |---|---|
 | **Done** | 0 (environment) |
-| **In progress** | 1 (user research), 2 (dataset: 2A synthetic generator and 2B photo pipeline built; 28-photo real-paper pilot done, full shoot next) |
+| **In progress** | 1 (user research), 2 (dataset: 2A generator, 2B photo pipeline and 2C splits, augmentation, questions and DVC built; 28-photo real-paper pilot done, full shoot next; audio not started) |
 | **Not started** | 3–15 |
 
 **Findings so far:** none yet. This section will hold real results only, the same standard as [eqd-risk-engine](https://github.com/nikhilp0799/eqd-risk-engine): honest numbers, wrong first guesses kept on the record next to their corrections.
@@ -249,9 +249,10 @@ Notes are stored anonymised in `research/`. Scope decisions in later steps cite 
 **Status: in progress.**
 - Part 2A (items 1–2: templates and synthetic fill) is built.
 - Part 2B (item 3: real photos linked to exact ground truth) has its pipeline built and a 28-photo pilot on real paper done; the full shoot (200 photos, 11 conditions) is next.
-- Augmentation, audio, DVC and splits are not started.
+- Part 2C (items 4 and 6: augmentation and splits, plus the evaluation question set, DVC and the data card) is built.
+- Audio (item 5) is not started.
 
-Plans: [2A](docs/plans/step2a_notice_generator.md), [2B](docs/plans/step2b_photo_capture.md). Capture protocol: [docs/capture_protocol.md](docs/capture_protocol.md). Ground-truth accuracy: [docs/data_notes.md](docs/data_notes.md).
+Plans: [2A](docs/plans/step2a_notice_generator.md), [2B](docs/plans/step2b_photo_capture.md), [2C](docs/plans/step2c_dataset.md). Capture protocol: [docs/capture_protocol.md](docs/capture_protocol.md). Ground-truth accuracy: [docs/data_notes.md](docs/data_notes.md). Data card: [docs/data_card.md](docs/data_card.md).
 
 There is no public dataset of real people's benefit letters, and there should not be. So:
 
@@ -260,12 +261,12 @@ There is no public dataset of real people's benefit letters, and there should no
 3. **Real photographic noise.** Print a few hundred, photograph them with a real phone: bad light, shadows, folds, angles, partial crops, multi-page. The noise is real; the ground truth is exact.
 4. **Augmentation** on top, kept separate so results can be reported with and without it.
 5. **Audio.** Scripted questions recorded by volunteers in the chosen languages, plus public multilingual speech data and recorded background noise for robustness.
-6. **Splits by template**, not by image, so the test set contains layouts the models never saw.
+6. **Splits by notice**, never by image, with one whole layout held out, so one test split contains a layout the models never saw.
 
 **Acceptance:**
 - Versioned dataset (DVC) with a data card.
 - Every field of every test image has ground truth and a bounding box.
-- Split leakage check passes (no template shared between train and test).
+- Split leakage check passes: no notice in more than one split, and the unseen-layout test split shares no layout with train or val. (Revised in 2C: an in-distribution test split shares layouts with train by design.)
 
 **2A result (2026-11-30, measured; revision 2 after the first sample review):**
 - **Speed:** `noticewise data generate --n 200 --seed 0` wrote 200 notices (366 pages, 1.83 pages per notice) in 62.3 s, about 0.31 s per notice, with 216 MB peak memory, on an Apple Silicon laptop at 150 DPI.
@@ -303,6 +304,30 @@ There is no public dataset of real people's benefit letters, and there should no
   - **OCR crops are cleaned** (binarised, neighbouring-line slivers removed, white border; `--psm 7` kept). On the same 555 fields: exact reads 69.9 % → 82.5 %, mean CER 0.062 → 0.016, empty reads 15 → 0. On the 20 evaluation photos alone: 72.7 % → 82.1 % exact.
 - **Second ingest of the same 28 photos: 27 accepted, 1 needs review.** The flagged photo (12/14 markers) is just over the non-planarity limit (0.0116); its true box error, 2.5 pt worst, is in line with the accepted photos. All 10 simulated trifolds are still flagged, and all 20 simulated flat photos are accepted.
 - `thresholds_calibrated` stays `false` until real trifold and crumpled photos confirm the fold side. The blur gate still can't be calibrated: no blurry real photos yet (2,109–9,957 against a limit of 40).
+
+**2C result (2026-12-02, measured): splits, augmentation, questions, DVC**
+- **Splits by notice.** Every page, augmented image and photo of a notice lands in one split.
+  - `layout_e_two_column` is held out whole as `test_unseen_layout`. It is the one layout that is not the only carrier of something training needs, and it has the most real evaluation photos.
+  - The rest are split by a salted hash of the notice id (70 / 10 / 20), so adding data never moves an item. The build refuses a rebuild that would move one, and tests check this.
+  - The 8 calibration photos are their own split.
+- **Counts:** 1,053 images.
+  - train: 123 notices; 220 clean pages, 660 augmented, 10 real photos.
+  - val: 14 notices; 25 clean, 2 real.
+  - test: 30 notices; 55 clean, 2 real.
+  - test_unseen_layout: 33 notices; 66 clean, 5 real.
+  - The leakage check passes.
+- **Real photos in test are thin: 2 in-distribution and 5 unseen-layout.** All 27 accepted photos are in one condition. `noticewise data shoot-list` lists the printed pages to photograph so each test split gets 3 photos per condition, `partial_crop` included.
+- **Augmentation, train only:** 8 recipes reuse the 2B simulator, 3 variants per page. Boxes are mapped through the same matrices as the pixels; measured exact to 0.006–0.042 px, folds and crops included.
+- **10,348 questions** of 11 types, 5,703 answerable and 4,645 "insufficient evidence".
+  - Reasons: the answer is on another page (3,830), no SSN printed (431), a masked SSN (240), out of frame (69), cut off (75).
+  - The test splits hold no cut-off questions until real `partial_crop` photos exist.
+  - Each question lists its own distractors.
+  - The scorer (`noticewise.evals.answers`) counts abstaining on an answerable question as missed, never as dangerous.
+- **Overlap of answer values:** 100 % of test income-limit and premium answers also occur in train, because they come from fixed tiers. Office phones overlap 41 % and deadlines 19 %.
+- **Fiducials:** every real photo keeps both the original and an inpainted copy. Questions default to the inpainted one and name both.
+- **DVC:** `dvc repro` rebuilds generate → ingest → audit → splits → augment → questions from the raw photos and a frozen printset, into a local store outside the repository.
+  - `dvc init` was not run: it stages its files in git regardless of settings, so its two files were written by hand.
+  - Autostaging and analytics are off.
 
 ---
 

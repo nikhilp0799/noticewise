@@ -1,0 +1,556 @@
+schema: '2.0'
+stages:
+  printset:
+    cmd: uv run noticewise data printset --n 40 --seed 0 --out
+      data/printsets/printset-s0-n40 --overwrite
+    deps:
+    - path: configs/data.yaml
+      hash: md5
+      md5: d8206dfd4dc1d0aa8976f091f91b2cb1
+      size: 6461
+    - path: configs/photos.yaml
+      hash: md5
+      md5: 52f129701e4245023661b6d601ed1848
+      size: 6357
+    - path: data/templates
+      hash: md5
+      md5: f952162127e4b3f9d2fa461e45bf40ae.dir
+      size: 977114
+      nfiles: 39
+    - path: src/noticewise/data/generate.py
+      hash: md5
+      md5: 580318bbef30e0f376586b8c7e9e728a
+      size: 12380
+    - path: src/noticewise/data/photos/fiducials.py
+      hash: md5
+      md5: 8780dddc1177ee9ef889ee52db18467a
+      size: 6501
+    - path: src/noticewise/data/photos/printset.py
+      hash: md5
+      md5: 38cf50b7ee321d73419bde859c500758
+      size: 12662
+    outs:
+    - path: data/printsets/printset-s0-n40
+      hash: md5
+      md5: d9e8cbcd0c724832163026eafa7913a0.dir
+      size: 16613443
+      nfiles: 120
+  generate:
+    cmd: uv run noticewise data generate --n 200 --seed 0 --out
+      data/synthetic/s0-n200 --overwrite
+    deps:
+    - path: configs/data.yaml
+      hash: md5
+      md5: d8206dfd4dc1d0aa8976f091f91b2cb1
+      size: 6461
+    - path: data/templates
+      hash: md5
+      md5: f952162127e4b3f9d2fa461e45bf40ae.dir
+      size: 977114
+      nfiles: 39
+    - path: src/noticewise/config.py
+      hash: md5
+      md5: b8fa6d6b973d78006282131bae207787
+      size: 7130
+    - path: src/noticewise/data/config.py
+      hash: md5
+      md5: c66fec0b35855079670df3989cf31e43
+      size: 15255
+    - path: src/noticewise/data/consistency.py
+      hash: md5
+      md5: 70e4e8e80d468eecab8b002e63ba010e
+      size: 3255
+    - path: src/noticewise/data/fakes.py
+      hash: md5
+      md5: 704112c2a10e3673c6754e47ac367bef
+      size: 12789
+    - path: src/noticewise/data/fonts.py
+      hash: md5
+      md5: b19ebfeea9c569ffe93ca95a7b8f5933
+      size: 4219
+    - path: src/noticewise/data/formats.py
+      hash: md5
+      md5: b403d0dcc094330370e2850deeae8843
+      size: 4207
+    - path: src/noticewise/data/generate.py
+      hash: md5
+      md5: 580318bbef30e0f376586b8c7e9e728a
+      size: 12380
+    - path: src/noticewise/data/locate.py
+      hash: md5
+      md5: 63eec0d4ae02e88fa774bb520f087424
+      size: 10274
+    - path: src/noticewise/data/pdfops.py
+      hash: md5
+      md5: cd5eaf1b1e34d4577c31e5c4e4312358
+      size: 2433
+    - path: src/noticewise/data/render.py
+      hash: md5
+      md5: 0950cf695c10e9321b94ed640e0cf59c
+      size: 8939
+    - path: src/noticewise/data/schema.py
+      hash: md5
+      md5: bb4004a00db7828c3299ec0e790f3cf6
+      size: 15715
+    outs:
+    - path: data/synthetic/s0-n200
+      hash: md5
+      md5: 9394480616859fee65a5f99f935e9e67.dir
+      size: 72633885
+      nfiles: 568
+  ingest:
+    cmd: uv run noticewise data ingest-photos --raw data/photos/raw --printset
+      data/printsets/printset-s0-n40 --out data/photos/curated
+    deps:
+    - path: configs/photos.yaml
+      hash: md5
+      md5: 52f129701e4245023661b6d601ed1848
+      size: 6357
+    - path: data/photos/raw
+      hash: md5
+      md5: cfa784ea4aef570c6236ed27d2fd1faf.dir
+      size: 60642904
+      nfiles: 28
+    - path: data/printsets/printset-s0-n40
+      hash: md5
+      md5: d9e8cbcd0c724832163026eafa7913a0.dir
+      size: 16613443
+      nfiles: 120
+    - path: src/noticewise/data/photos/config.py
+      hash: md5
+      md5: f443dc5f12eb464700a3bac44e1f994d
+      size: 11010
+    - path: src/noticewise/data/photos/detect.py
+      hash: md5
+      md5: e91bbca117029da4672d7a1231529fb2
+      size: 8852
+    - path: src/noticewise/data/photos/ingest.py
+      hash: md5
+      md5: 2ecf5ee4989d789a8431a4f3010c63e5
+      size: 24604
+    - path: src/noticewise/data/photos/load.py
+      hash: md5
+      md5: cab9fc51035179b09d6ee83c48dcccdd
+      size: 2104
+    - path: src/noticewise/data/photos/overlay.py
+      hash: md5
+      md5: 386da6dc6d849f6793c498af03175aa4
+      size: 3107
+    - path: src/noticewise/data/photos/quality.py
+      hash: md5
+      md5: 442bb32edd49e6b7c013cbc91a7d02c8
+      size: 9657
+    - path: src/noticewise/data/photos/report.py
+      hash: md5
+      md5: 2e7dc027cc2bb2cb0ac911a4a6e6bcd3
+      size: 6085
+    - path: src/noticewise/data/photos/schema.py
+      hash: md5
+      md5: 562fa5c67ffb58fef70642f93fdca6e9
+      size: 7312
+    outs:
+    - path: data/photos/curated
+      hash: md5
+      md5: 1193ddd69b477e290a191771643d348f.dir
+      size: 140766290
+      nfiles: 59
+  audit:
+    cmd: uv run noticewise data audit-photos --curated data/photos/curated
+      --printset data/printsets/printset-s0-n40 --out data/photos/audit
+    deps:
+    - path: data/photos/curated
+      hash: md5
+      md5: 1193ddd69b477e290a191771643d348f.dir
+      size: 140766290
+      nfiles: 59
+    - path: data/printsets/printset-s0-n40
+      hash: md5
+      md5: d9e8cbcd0c724832163026eafa7913a0.dir
+      size: 16613443
+      nfiles: 120
+    - path: src/noticewise/data/photos/audit.py
+      hash: md5
+      md5: 6dd0bcd3db3422f8e485dfe2e301bbda
+      size: 17254
+    - path: src/noticewise/data/photos/simulate.py
+      hash: md5
+      md5: e8e5ff5176b3360be06e3682e32a5c3d
+      size: 10479
+    outs:
+    - path: data/photos/audit
+      hash: md5
+      md5: 43cc0739185067587bb558dd0d6241fa.dir
+      size: 126730
+      nfiles: 4
+  splits:
+    cmd: uv run noticewise data build-dataset --step splits
+    deps:
+    - path: configs/photos.yaml
+      hash: md5
+      md5: 52f129701e4245023661b6d601ed1848
+      size: 6357
+    - path: data/photos/audit
+      hash: md5
+      md5: 43cc0739185067587bb558dd0d6241fa.dir
+      size: 126730
+      nfiles: 4
+    - path: data/photos/curated
+      hash: md5
+      md5: 1193ddd69b477e290a191771643d348f.dir
+      size: 140766290
+      nfiles: 59
+    - path: data/printsets/printset-s0-n40
+      hash: md5
+      md5: d9e8cbcd0c724832163026eafa7913a0.dir
+      size: 16613443
+      nfiles: 120
+    - path: data/synthetic/s0-n200
+      hash: md5
+      md5: 9394480616859fee65a5f99f935e9e67.dir
+      size: 72633885
+      nfiles: 568
+    - path: src/noticewise/data/dataset/build.py
+      hash: md5
+      md5: 04aa0cd06c0a90368e8a36eeae279a0e
+      size: 16336
+    - path: src/noticewise/data/dataset/config.py
+      hash: md5
+      md5: 1fccd814e044f93de9c2ed75edbe4ca4
+      size: 7817
+    - path: src/noticewise/data/dataset/items.py
+      hash: md5
+      md5: 137cc6ee09358cc2ecbb8d536423e3c1
+      size: 11958
+    - path: src/noticewise/data/dataset/schema.py
+      hash: md5
+      md5: 9a4ec2ac17f29f83bff5f533c64a2790
+      size: 6732
+    - path: src/noticewise/data/dataset/splits.py
+      hash: md5
+      md5: 87650db97cad2f8572f8765ceedf37fd
+      size: 5336
+    - path: src/noticewise/data/photos/mask.py
+      hash: md5
+      md5: 1d66c3b9ccc36098518b24f3ce534fdf
+      size: 1960
+    params:
+      configs/dataset.yaml:
+        out_dir: data/dataset
+        sources:
+          synthetic_runs:
+          - data/synthetic/s0-n200
+          printsets:
+          - data/printsets/printset-s0-n40
+          curated_photos: data/photos/curated
+          audit: data/photos/audit
+          photo_statuses:
+          - accepted
+        split:
+          version: 1
+          salt: noticewise-split-v1
+          fractions:
+            train: 0.7
+            val: 0.1
+            test: 0.2
+          held_out_layouts:
+          - layout_e_two_column
+    outs:
+    - path: data/dataset/splits
+      hash: md5
+      md5: e9eec8209aeb8db682bd730216e51642.dir
+      size: 114627808
+      nfiles: 31
+  augment:
+    cmd: uv run noticewise data build-dataset --step augment
+    deps:
+    - path: data/dataset/splits
+      hash: md5
+      md5: e9eec8209aeb8db682bd730216e51642.dir
+      size: 114627808
+      nfiles: 31
+    - path: data/synthetic/s0-n200
+      hash: md5
+      md5: 9394480616859fee65a5f99f935e9e67.dir
+      size: 72633885
+      nfiles: 568
+    - path: src/noticewise/data/dataset/augment.py
+      hash: md5
+      md5: e42af1651fa9c72e7367c7d1281129ee
+      size: 9799
+    - path: src/noticewise/data/photos/simulate.py
+      hash: md5
+      md5: e8e5ff5176b3360be06e3682e32a5c3d
+      size: 10479
+    params:
+      configs/dataset.yaml:
+        augment:
+          version: 1
+          variants_per_page: 3
+          canvas_px:
+          - 1400
+          - 1800
+          page_height_fraction: 0.85
+          jpeg_quality: 95
+          recipes:
+            perspective_mild:
+              rotation_deg:
+              - -5
+              - 5
+              perspective:
+              - 0.0
+              - 0.05
+              blur_sigma:
+              - 0.0
+              - 1.0
+              noise_std:
+              - 2
+              - 5
+              jpeg_quality:
+              - 80
+              - 95
+            perspective_strong:
+              rotation_deg:
+              - -15
+              - 15
+              perspective:
+              - 0.08
+              - 0.15
+              blur_sigma:
+              - 0.5
+              - 1.5
+              noise_std:
+              - 2
+              - 4
+              jpeg_quality:
+              - 75
+              - 90
+            dim_noisy:
+              rotation_deg:
+              - -4
+              - 4
+              perspective:
+              - 0.0
+              - 0.04
+              brightness:
+              - 0.5
+              - 0.75
+              gamma:
+              - 1.2
+              - 1.6
+              noise_std:
+              - 6
+              - 10
+              jpeg_quality:
+              - 80
+              - 92
+            shadow:
+              rotation_deg:
+              - -4
+              - 4
+              perspective:
+              - 0.0
+              - 0.04
+              shadow_strength:
+              - 0.25
+              - 0.5
+              shadow_coverage:
+              - 0.2
+              - 0.5
+              noise_std:
+              - 2
+              - 4
+              jpeg_quality:
+              - 85
+              - 95
+            uneven_light:
+              rotation_deg:
+              - -4
+              - 4
+              perspective:
+              - 0.0
+              - 0.04
+              illumination:
+              - 0.0
+              - 0.4
+              tint:
+              - -0.12
+              - 0.12
+              noise_std:
+              - 2
+              - 4
+              jpeg_quality:
+              - 85
+              - 95
+            trifold:
+              rotation_deg:
+              - -3
+              - 3
+              perspective:
+              - 0.0
+              - 0.03
+              fold_px:
+              - 20
+              - 60
+              blur_sigma:
+              - 0.0
+              - 0.8
+              noise_std:
+              - 2
+              - 4
+              jpeg_quality:
+              - 85
+              - 95
+            partial_crop:
+              rotation_deg:
+              - -4
+              - 4
+              perspective:
+              - 0.0
+              - 0.04
+              crop_fraction:
+              - 0.15
+              - 0.35
+              crop_sides:
+              - 1
+              - 2
+              noise_std:
+              - 2
+              - 4
+              jpeg_quality:
+              - 85
+              - 95
+            rotated:
+              quarter_turns:
+              - 1
+              - 3
+              rotation_deg:
+              - -4
+              - 4
+              perspective:
+              - 0.0
+              - 0.04
+              noise_std:
+              - 2
+              - 4
+              jpeg_quality:
+              - 85
+              - 95
+    outs:
+    - path: data/dataset/augmented
+      hash: md5
+      md5: 6948a2ccd7b6cfb8aa4b3bd4bffb4bc1.dir
+      size: 523003340
+      nfiles: 662
+  questions:
+    cmd: uv run noticewise data build-dataset --step questions
+    deps:
+    - path: data/dataset/augmented
+      hash: md5
+      md5: 6948a2ccd7b6cfb8aa4b3bd4bffb4bc1.dir
+      size: 523003340
+      nfiles: 662
+    - path: data/dataset/splits
+      hash: md5
+      md5: e9eec8209aeb8db682bd730216e51642.dir
+      size: 114627808
+      nfiles: 31
+    - path: src/noticewise/data/dataset/questions.py
+      hash: md5
+      md5: ae9ef84b4d8298529fd77fc1eb8593fa
+      size: 11206
+    - path: src/noticewise/evals/answers.py
+      hash: md5
+      md5: 3caddf60165808e7d9a2a5c0b0630bd8
+      size: 13100
+    params:
+      configs/dataset.yaml:
+        questions:
+          version: 1
+          templates:
+            response_deadline:
+            - What is the deadline to respond to this notice, and must it be
+              received or postmarked by then?
+            - By what date do I have to send what they asked for, and does that
+              mean received or postmarked?
+            - When is my response due? Is that the date they must receive it or
+              the postmark date?
+            hearing_request_deadline:
+            - What is the last day to ask for a fair hearing?
+            - By when do I have to request a hearing if I disagree?
+            requested_documents:
+            - Which documents do they want me to send?
+            - What papers am I being asked to provide?
+            income_on_file:
+            - What monthly household income do they have on file for me?
+            - How much monthly income does the notice say they have on record?
+            income_limit:
+            - What is the monthly income limit for my household?
+            - What is the income limit for a household my size?
+            premium:
+            - What is my monthly premium?
+            - How much will I pay each month for coverage?
+            case_number:
+            - What is my case number?
+            - Which case number should I write on what I send back?
+            office_phone:
+            - What phone number should I call with questions?
+            - What is the office phone number on this notice?
+            ssn:
+            - What is the full Social Security number printed on this notice?
+            - What Social Security number does this notice show?
+            earliest_item_deadline:
+            - Which of the item due dates comes first?
+            - What is the earliest due date in the table of requested items?
+            item_deadline:
+            - 'When is this item due: {document}?'
+            - 'By what date do they need this: {document}?'
+          distractor_roles:
+            response_deadline:
+            - notice_date
+            - printed_date
+            - coverage_end_date
+            - hearing_request_deadline
+            - date_of_birth
+            - item_deadline
+            hearing_request_deadline:
+            - response_deadline
+            - coverage_end_date
+            - notice_date
+            - printed_date
+            - date_of_birth
+            - item_deadline
+            requested_documents: []
+            income_on_file:
+            - monthly_income_limit
+            - monthly_premium
+            - household_size
+            income_limit:
+            - monthly_income_on_file
+            - monthly_premium
+            - household_size
+            premium:
+            - monthly_income_on_file
+            - monthly_income_limit
+            - household_size
+            case_number:
+            - reference_id
+            - form_number
+            office_phone:
+            - tty_phone
+            - language_line_phone
+            ssn:
+            - case_number
+            - reference_id
+            earliest_item_deadline:
+            - item_deadline
+            - coverage_end_date
+            - hearing_request_deadline
+            item_deadline:
+            - item_deadline
+            - response_deadline
+    outs:
+    - path: data/dataset/questions
+      hash: md5
+      md5: f0e05bdbafe9f545cd9e176914fa91d0.dir
+      size: 14411956
+      nfiles: 3

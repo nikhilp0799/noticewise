@@ -350,3 +350,128 @@ def data_audit_photos(
             f"max {noise['error_px']['max']} px"
         )
     typer.echo(f"report: {result.out / 'audit.md'}")
+
+
+def _dataset_imports() -> None:
+    """Fail early, with the install hint, when the data or vision extra is missing."""
+    try:
+        import cv2  # noqa: F401
+        import weasyprint  # noqa: F401
+    except ImportError as exc:
+        typer.echo(f"error: {exc.name or exc} is not installed; {VISION_EXTRA_HINT}", err=True)
+        raise typer.Exit(code=1) from exc
+
+
+@data_app.command("build-dataset")
+def data_build_dataset(
+    config: Annotated[
+        Path | None,
+        typer.Option("--config", "-c", dir_okay=False, help="Defaults to configs/dataset.yaml."),
+    ] = None,
+    out: Annotated[
+        Path | None, typer.Option("--out", file_okay=False, help="Default: data/dataset.")
+    ] = None,
+    step: Annotated[
+        list[str] | None,
+        typer.Option("--step", help="splits, augment or questions (repeatable). Default: all."),
+    ] = None,
+) -> None:
+    """Build splits, train-only augmentation and the evaluation questions."""
+    _dataset_imports()
+    from noticewise.data.dataset.build import STEPS, BuildError, build_dataset
+    from noticewise.data.dataset.config import load_dataset_config
+    from noticewise.data.photos.config import load_photos_config
+
+    try:
+        root = find_project_root()
+        cfg = load_dataset_config(config, root=root)
+        started = time.perf_counter()
+        result = build_dataset(
+            cfg, load_photos_config(root=root), root=root, out=out, steps=step or STEPS
+        )
+    except (ConfigError, BuildError) as exc:
+        typer.echo(f"error: {exc}", err=True)
+        raise typer.Exit(code=1) from exc
+    m = result.manifests
+    if "splits" in m:
+        s = m["splits"]
+        counts = {k: sum(v.values()) for k, v in s["items_by_split_source"].items()}
+        typer.echo(f"splits: {s['notices']} notices; items {counts}")
+        typer.echo(
+            f"excluded photos: {len(s['excluded_photos'])}; leakage check "
+            f"{'passed' if s['leakage']['passed'] else 'FAILED'}; "
+            f"moved items: {s['stability']['moved']}"
+        )
+    if "augment" in m:
+        typer.echo(
+            f"augment: {m['augment']['items']} items from {m['augment']['source_pages']} pages"
+        )
+    if "questions" in m:
+        q = m["questions"]
+        typer.echo(
+            f"questions: {q['count']} ({q['by_reason']}); dropped {q['dropped_partial_lists']}"
+        )
+    typer.echo(f"done in {time.perf_counter() - started:.1f}s: {result.out}")
+
+
+@data_app.command("stats")
+def data_stats(
+    dataset: Annotated[
+        Path | None, typer.Option("--dataset", file_okay=False, help="Default: data/dataset.")
+    ] = None,
+    as_json: Annotated[bool, typer.Option("--json", help="Print JSON.")] = False,
+) -> None:
+    """Counts per split, source, layout, condition and question type."""
+    _dataset_imports()
+    from noticewise.data.dataset.build import BuildError
+    from noticewise.data.dataset.config import load_dataset_config
+    from noticewise.data.dataset.stats import dataset_stats, stats_text
+
+    try:
+        target = dataset or load_dataset_config().out_dir
+        stats = dataset_stats(target)
+    except (ConfigError, BuildError) as exc:
+        typer.echo(f"error: {exc}", err=True)
+        raise typer.Exit(code=1) from exc
+    typer.echo(json.dumps(stats, indent=2) if as_json else stats_text(stats))
+
+
+@data_app.command("shoot-list")
+def data_shoot_list(
+    printset: Annotated[
+        Path | None,
+        typer.Option("--printset", file_okay=False, help="Default: the first configured one."),
+    ] = None,
+    curated: Annotated[
+        Path | None,
+        typer.Option("--curated", file_okay=False, help="Default: data/photos/curated."),
+    ] = None,
+    out: Annotated[
+        Path | None, typer.Option("--out", dir_okay=False, help="Also write the list here.")
+    ] = None,
+) -> None:
+    """Printset pages to photograph for the test splits, with a condition spread."""
+    _dataset_imports()
+    from noticewise.data.dataset.config import load_dataset_config
+    from noticewise.data.dataset.shootlist import (
+        ShootListError,
+        shoot_list,
+        shoot_list_markdown,
+    )
+    from noticewise.data.photos.config import load_photos_config
+
+    try:
+        cfg = load_dataset_config()
+        photos_cfg = load_photos_config()
+        if printset is None and not cfg.sources.printsets:
+            raise ShootListError("no printset configured; pass --printset")
+        target = printset or cfg.sources.printsets[0]
+        sl = shoot_list(cfg, photos_cfg, target, curated or cfg.sources.curated_photos)
+    except (ConfigError, ShootListError) as exc:
+        typer.echo(f"error: {exc}", err=True)
+        raise typer.Exit(code=1) from exc
+    text = shoot_list_markdown(sl, photos_cfg, cfg.shoot_list.photos_per_condition)
+    if out is not None:
+        out.parent.mkdir(parents=True, exist_ok=True)
+        out.write_text(text, encoding="utf-8")
+    typer.echo(text)
