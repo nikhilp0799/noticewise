@@ -5,6 +5,7 @@ Uses the session run: two notices per layout (see conftest).
 
 from __future__ import annotations
 
+import random
 import re
 from collections import Counter, defaultdict
 from dataclasses import replace
@@ -14,7 +15,7 @@ import pytest
 
 from noticewise.data.config import DataConfig, discover_layouts, load_layout_config
 from noticewise.data.consistency import ConsistencyError, check_notice
-from noticewise.data.fakes import NoticeValues, derive_seed, draw_values
+from noticewise.data.fakes import NoticeValues, derive_seed, draw_household, draw_values
 from noticewise.data.generate import RunResult, generate_notice, load_layouts
 from noticewise.data.locate import open_pdf, page_rawdict, text_in_rect
 from noticewise.data.render import make_environment
@@ -163,6 +164,18 @@ def test_consistency_check_rejects_a_contradiction(
     premium.update(value="999.00", text="$999.00")
     with pytest.raises(ConsistencyError, match="premium"):
         check_notice(Notice.model_validate(data), household)
+    rules = notice.household_rules
+    assert rules is not None
+    for change, message in (
+        (None, "household rules version 1"),
+        ({**rules.model_dump(), "program_year": 2031}, "no household program year 2031"),
+        ({**rules.model_dump(), "program_year": rules.program_year ^ 1}, "but the notice is dated"),
+        ({**rules.model_dump(), "rating_area": rules.rating_area + 1}, "but the home ZIP code"),
+    ):
+        data = notice.model_dump(mode="json")
+        data["household_rules"] = change
+        with pytest.raises(ConsistencyError, match=message):
+            check_notice(Notice.model_validate(data), household)
 
 
 def test_deadline_wording_matches_deadline_type(
@@ -225,8 +238,18 @@ def _worst_case(cfg: DataConfig, staggered: bool) -> NoticeValues:
     names = [n for s in cfg.recipient_names for n in (*s.given, *s.family)]
     long_name = f"{max(names, key=len)} {max(names, key=len)}"
     street = f"9999 {max(jur.street_names, key=len)} {max(jur.street_suffixes, key=len)}"
+    # The household table follows the printed ZIP code, so redraw it for 00499.
+    size, amounts, rules = draw_household(
+        random.Random(0),  # noqa: S311
+        spec.household,
+        values.dates["notice_date"],
+        "00499",
+    )
     return replace(
         values,
+        household_size=size,
+        amounts=amounts,
+        household_rules=rules,
         recipient_name=long_name,
         requested_documents=longest_docs,
         address_lines=(street, "Apt 40D", f"{town}, {jur.state_code} 00499"),

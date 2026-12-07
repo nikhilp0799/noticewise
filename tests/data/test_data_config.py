@@ -54,10 +54,14 @@ def _set(path: str, value: Any) -> Callable[[dict[str, Any]], None]:
         *parents, last = path.split(".")
         node: Any = d
         for part in parents:
-            node = node[part]
+            node = node[int(part) if part.isdigit() and int(part) in node else part]
         node[last] = value
 
     return mutate
+
+
+def _tiers(year: int = 2026) -> str:
+    return _type(f"household.program_years.{year}.premium_tiers")
 
 
 def _rename_type(name: str) -> Callable[[dict[str, Any]], None]:
@@ -97,34 +101,41 @@ def _rename_type(name: str) -> Callable[[dict[str, Any]], None]:
             "less than 1",
         ),
         (
-            _set(_type("household.premium_tiers"), [{"below_income_ratio": 1.0, "premium": 10.0}]),
+            _set(_tiers(), [{"below_income_ratio": 1.0, "percent_of_income": 1.0}]),
             "lowest premium tier must be",
         ),
         (
-            _set(_type("household.premium_tiers"), [{"below_income_ratio": 0.5, "premium": 0.0}]),
+            _set(_tiers(), [{"below_income_ratio": 0.5, "percent_of_income": 0.0}]),
             "up to the limit",
         ),
         (
             _set(
-                _type("household.premium_tiers"),
+                _tiers(),
                 [
-                    {"below_income_ratio": 0.6, "premium": 0.0},
-                    {"below_income_ratio": 0.5, "premium": 5.0},
-                    {"below_income_ratio": 1.0, "premium": 9.0},
+                    {"below_income_ratio": 0.6, "percent_of_income": 0.0},
+                    {"below_income_ratio": 0.5, "percent_of_income": 2.0},
+                    {"below_income_ratio": 1.0, "percent_of_income": 3.0},
                 ],
             ),
             "strictly increasing",
         ),
         (
             _set(
-                _type("household.premium_tiers"),
+                _tiers(),
                 [
-                    {"below_income_ratio": 0.5, "premium": 0.0},
-                    {"below_income_ratio": 0.8, "premium": 50.0},
-                    {"below_income_ratio": 1.0, "premium": 20.0},
+                    {"below_income_ratio": 0.5, "percent_of_income": 0.0},
+                    {"below_income_ratio": 0.8, "percent_of_income": 5.0},
+                    {"below_income_ratio": 1.0, "percent_of_income": 2.0},
                 ],
             ),
             "must not decrease",
+        ),
+        (_set(_type("household.program_years"), {}), "at least 1 item"),
+        (_set("dates.notice_date_max", "2028-03-01"), "no household program year for notice"),
+        (_set(_type("household.rules_version"), 1), "greater than or equal to 2"),
+        (
+            _set(_type("household.rating_areas.cost_factor"), {"min": 1.2, "max": 0.9}),
+            "must not exceed",
         ),
         (_set(_type("item_deadline_gap_days"), {"min": 0, "max": 3}), "at least 1"),
         (

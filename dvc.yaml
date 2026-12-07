@@ -9,7 +9,7 @@
 
 stages:
   generate:
-    cmd: uv run noticewise data generate --n 200 --seed 0 --out data/synthetic/s0-n200 --overwrite
+    cmd: uv run noticewise data generate --n 200 --seed 1 --out data/synthetic/s1-n200 --overwrite
     deps:
       - configs/data.yaml
       - data/templates
@@ -25,7 +25,7 @@ stages:
       - src/noticewise/data/render.py
       - src/noticewise/data/schema.py
     outs:
-      - data/synthetic/s0-n200
+      - data/synthetic/s1-n200
 
   printset:
     cmd: uv run noticewise data printset --n 40 --seed 0 --out data/printsets/printset-s0-n40 --overwrite
@@ -74,7 +74,7 @@ stages:
   splits:
     cmd: uv run noticewise data build-dataset --step splits
     deps:
-      - data/synthetic/s0-n200
+      - data/synthetic/s1-n200
       - data/printsets/printset-s0-n40
       - data/photos/curated
       - data/photos/audit
@@ -100,7 +100,7 @@ stages:
     cmd: uv run noticewise data build-dataset --step augment
     deps:
       - data/dataset/splits
-      - data/synthetic/s0-n200
+      - data/synthetic/s1-n200
       - src/noticewise/data/dataset/augment.py
       - src/noticewise/data/photos/simulate.py
     params:

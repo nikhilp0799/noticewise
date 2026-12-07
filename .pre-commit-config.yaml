@@ -6,8 +6,10 @@ repos:
     rev: v6.0.0
     hooks:
       # Vendored fonts and their licence texts stay byte-for-byte as published upstream.
+      # dvc.lock is written by DVC, which wraps long commands with a trailing space; it is
+      # exempt from this hook only (approved 2026-12-06).
       - id: trailing-whitespace
-        exclude: ^data/templates/_fonts/
+        exclude: ^(data/templates/_fonts/|dvc\.lock$)
       - id: end-of-file-fixer
         exclude: ^data/templates/_fonts/
       - id: check-yaml

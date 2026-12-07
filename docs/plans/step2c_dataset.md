@@ -592,3 +592,34 @@ How the build differs from the plan, and what was measured.
   - Exactly one distinct date must appear in a date answer.
   - A month and day without a year next to a full date ("December 1 or December 15, 2026")
     counts as a second date.
+
+## Revision 2026-12-06: memorisable amounts
+
+- **Problem.** All test income-limit and premium answers also occurred in train: version 1
+  used one table for every notice (6 possible limits, 5 possible premiums).
+- **Change: household rules version 2** (`configs/data.yaml`, `noticewise.data.consistency`).
+  - The limit depends on the program year (the notice date's year) and a rating area,
+    `ZIP // 4` of the printed home ZIP code. Each of the 100 areas has a fixed cost factor
+    in [0.85, 1.30] from a salted hash.
+  - The premium is the income tier's percentage of income, not a fixed amount.
+  - Every input is printed, so the consistency check verifies the recorded table
+    (`Notice.household_rules`) against the printed date and ZIP code.
+- **Versioning.**
+  - The synthetic run moved from seed 0 to seed 1 (`data/synthetic/s1-n200`, ids
+    `s1-…`), so no notice id ever names two different notices.
+  - The frozen printset keeps its 40 version-1 notices, with the same ids and splits. The
+    160 old `s0-000040…199` notices left the dataset; the stability guard lists them as
+    removed, and no item moved.
+  - The split rules did not change, so `split.version` stays 1. The data version is the
+    household rules version, recorded per notice and counted in `dataset_manifest.json`.
+- **New in the questions manifest:**
+  - `answer_overlap_with_train_current_rules`, the overlap on version-2 notices only;
+  - `answer_overlap_flagged`, the types above `questions.overlap_flag_above` (0.25) in
+    test or unseen-layout.
+- **Result.** Test overlap for income limit fell from 100 % to 20 %, and to 3 % on version-2
+  notices. Premium fell to 40 %, or 27 % on version-2 notices, all of it the $0.00 tier.
+  Still flagged: requested documents, office phone, response deadline, premium. Full
+  numbers are in the data card.
+- **Bug found on the way.** Faker `es_MX` lists the given name "Alta  Gracia" with two
+  spaces. Seed 1 drew it, and the schema rightly rejected it. Drawn names are now joined
+  with single spaces.

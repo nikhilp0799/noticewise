@@ -1,6 +1,7 @@
 # Data card: noticewise notice dataset (Step 2)
 
-- **Version:** split v1, augment v1, questions v1. Built 2026-12-02 by `dvc repro`
+- **Version:** household rules v2, split v1, augment v1, questions v1. Built 2026-12-06 by
+  `dvc repro`
   ([dvc.yaml](../dvc.yaml)).
 - **Plans:** [2A generator](plans/step2a_notice_generator.md),
   [2B photos](plans/step2b_photo_capture.md),
@@ -54,14 +55,22 @@ the evidence boxes, and the distractors for that question.
   - ZIP codes are `00100`–`00499`, which are unassigned;
   - case numbers look like `WM-RN-` plus 8 digits.
 - **Amounts are consistent.** Household size sets the income limit, income on file is
-  always below the limit, and the premium follows a sliding-scale table. A consistency check
-  runs on every notice.
+  always below the limit, and the premium is a sliding-scale share of income. A consistency
+  check runs on every notice.
+- **Income-limit tables vary per notice (household rules version 2).** The table depends
+  on the program year (the notice date's year) and a rating area derived from the printed
+  home ZIP code: 100 areas, each with a fixed cost factor between 0.85 and 1.30. The premium
+  is the income tier's percentage of income (0 % below 35 % of the limit, then 2–6.8 %).
+  - Version 1 used one table for every notice, so all test income-limit and premium answers
+    also occurred in train.
+  - The 40 printset notices were printed and photographed under version 1 and keep it
+    (`household_rules` is empty on those notices). The other 200 are version 2.
 - **Dates:**
   - the response deadline is 10–30 days after the notice date, never on a weekend;
   - the hearing-request deadline is 90 days after the notice date;
   - coverage ends at the end of a month after the deadline;
   - no other date equals the deadline.
-- **Deadline wording:** each notice says "received by" or "postmarked by" (126 and 74 of the 200 notices; drawn with 35 % postmarked).
+- **Deadline wording:** each notice says "received by" or "postmarked by" (122 and 78 of the 200 version-2 notices; drawn with 35 % postmarked).
 - **Six layouts:** a letter (A), a dense one-page notice with a summary box (B), a
   pre-filled form with the full SSN (C), an action table (D), two columns with a contact
   sidebar (E), and a per-item due-date table (F). Every layout carries a nondiscrimination
@@ -69,7 +78,7 @@ the evidence boxes, and the distractors for that question.
 - **Reproducible:** the same seed gives byte-identical output on one machine. Across
   machines, boxes agree within 0.5 pt (checked on the Ubuntu CI runner).
 
-## Composition (2026-12-02)
+## Composition (2026-12-06)
 
 **Splits.**
 - Splits are by notice: every page, augmented image and photo of a notice is in the same
@@ -81,10 +90,10 @@ the evidence boxes, and the distractors for that question.
 
 | Split | Notices | Clean | Augmented | Real photos | Questions (answerable / insufficient evidence) |
 |---|---:|---:|---:|---:|---|
-| train | 123 | 220 | 660 | 10 | 4,835 / 3,952 |
-| val | 14 | 25 | 0 | 2 | 144 / 115 |
-| test | 30 | 55 | 0 | 2 | 319 / 258 |
-| test_unseen_layout | 33 | 66 | 0 | 5 | 357 / 282 |
+| train | 139 | 249 | 747 | 10 | 5,475 / 4,411 |
+| val | 22 | 40 | 0 | 2 | 229 / 193 |
+| test | 40 | 72 | 0 | 2 | 407 / 325 |
+| test_unseen_layout | 39 | 78 | 0 | 5 | 417 / 330 |
 | calibration | — | 0 | 0 | 8 | 48 / 38 (never used for training or scoring) |
 
 **Real photos are thin.** There are 27 accepted photos, all in one condition,
@@ -153,12 +162,18 @@ The scorer is in `noticewise.evals.answers`:
 - **No legibility labels.** A field that is in frame but unreadable (glare, blur) is
   labelled answerable. The 2B OCR error is attached to real-photo fields as a hint.
   Abstaining on such a field scores as missed, never as dangerous.
-- **Answer values repeat across splits by design.** There are only 6 household sizes and 5
-  premium tiers, so 100 % of test income-limit and premium answers also occur in train.
-  Office phones come from 300 fictional numbers (41 % overlap in test); deadlines from a
-  2-year window (19 %). Case numbers and income amounts never overlap. Read `income_limit`
-  and `premium` accuracy with this in mind. Per-type overlap is in
-  `questions_manifest.json`.
+- **Some answer values repeat across splits.** Share of test / unseen-layout answers that
+  also answer a train question:
+  - income limit 20 % / 26 %, but only 3 % / 6 % on version-2 notices; the rest are the
+    printset's version-1 notices;
+  - premium 40 % / 29 %, or 27 % / 9 % on version-2 notices, all of it the $0.00 tier;
+  - **still above the 25 % flag:** requested documents 48 % / 55 % (a fixed list of
+    wordings), office phone 45 % / 41 % (300 fictional numbers), response deadline 31 % /
+    24 % (dates in a 2-year window);
+  - case numbers, income on file and SSNs never overlap.
+
+  Per-type numbers, with and without the version-1 notices, are in
+  `questions_manifest.json` (`answer_overlap_flagged` lists the flagged types).
 - **Calibration and model splits share 6 notices.** Calibration photos are chosen per
   photo, so other pages and photos of those notices can sit in train, val or test. Only the
   ingest gates were tuned on calibration photos, and no model sees them.

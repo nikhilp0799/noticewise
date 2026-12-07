@@ -127,17 +127,41 @@ notice_types:
           - Receipts for child care you paid in the last month
     # Household size, income limit, income and premium are drawn together (see
     # noticewise.data.consistency). Monthly amounts, invented for the State of Westmark.
+    #
+    # Rules version 2 (2026-12-06). The limit table depends on the program year (the notice
+    # date's year) and the rating area of the home ZIP code, both printed on the notice:
+    #   limit = (base + per_additional_person * (size - 1)) * area cost factor, to the cent
+    #   premium = the income tier's percent_of_income * income, to the cent
+    # Version 1 used one table for every notice (6 possible limits, 5 possible premiums), so
+    # every test answer for those two questions also occurred in train. The printed and
+    # photographed printset (printset-s0-n40) keeps version 1: its paper cannot change.
     household:
+      rules_version: 2
       size: { min: 1, max: 6 }
-      income_limit_base: 1650.00
-      income_limit_per_additional_person: 580.00
       income_fraction_of_limit: { min: 0.20, max: 0.97 }
-      premium_tiers:                       # first tier whose ratio is above income / limit
-        - { below_income_ratio: 0.50, premium: 0.00 }
-        - { below_income_ratio: 0.65, premium: 15.00 }
-        - { below_income_ratio: 0.80, premium: 35.00 }
-        - { below_income_ratio: 0.90, premium: 60.00 }
-        - { below_income_ratio: 1.00, premium: 90.00 }
+      rating_areas:
+        zips_per_area: 4                   # ZIP 00100-00499: areas 25-124
+        cost_factor: { min: 0.850, max: 1.300 }
+        salt: westmark-rating-areas-v1
+      program_years:
+        2026:
+          income_limit_base: 1650.00
+          income_limit_per_additional_person: 580.00
+          premium_tiers:                   # first tier whose ratio is above income / limit
+            - { below_income_ratio: 0.35, percent_of_income: 0.00 }
+            - { below_income_ratio: 0.55, percent_of_income: 2.00 }
+            - { below_income_ratio: 0.75, percent_of_income: 3.50 }
+            - { below_income_ratio: 0.90, percent_of_income: 5.00 }
+            - { below_income_ratio: 1.00, percent_of_income: 6.50 }
+        2027:
+          income_limit_base: 1702.00
+          income_limit_per_additional_person: 598.00
+          premium_tiers:
+            - { below_income_ratio: 0.35, percent_of_income: 0.00 }
+            - { below_income_ratio: 0.55, percent_of_income: 2.10 }
+            - { below_income_ratio: 0.75, percent_of_income: 3.60 }
+            - { below_income_ratio: 0.90, percent_of_income: 5.20 }
+            - { below_income_ratio: 1.00, percent_of_income: 6.80 }
       labels:
         monthly_income_on_file: Monthly household income we have on file
         monthly_income_limit: Income limit for your household size

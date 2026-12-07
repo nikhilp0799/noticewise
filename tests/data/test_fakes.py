@@ -15,7 +15,13 @@ from hypothesis import given, settings
 from hypothesis import strategies as st
 
 from noticewise.data.config import RESIDENTIAL_SUFFIXES, DataConfig, IntRange
-from noticewise.data.consistency import income_limit, premium_for
+from noticewise.data.consistency import (
+    ConsistencyError,
+    cost_factor,
+    household_rules,
+    income_limit,
+    premium_for,
+)
 from noticewise.data.fakes import (
     derive_seed,
     draw_dates,
@@ -115,15 +121,29 @@ def test_date_rules(data_cfg: DataConfig, seed: int, item_count: int) -> None:
 
 
 @settings(max_examples=300)
-@given(seed=seeds)
-def test_household_amounts_are_consistent(data_cfg: DataConfig, seed: int) -> None:
+@given(
+    seed=seeds,
+    notice_date=st.dates(date(2026, 1, 1), date(2027, 12, 31)),
+    zip_code=st.integers(100, 499),
+)
+def test_household_amounts_are_consistent(
+    data_cfg: DataConfig, seed: int, notice_date: date, zip_code: int
+) -> None:
     spec = data_cfg.notice_types[CRR].household
-    size, amounts = draw_household(random.Random(seed), spec)  # noqa: S311
+    size, amounts, rules = draw_household(
+        random.Random(seed),  # noqa: S311
+        spec,
+        notice_date,
+        f"{zip_code:05d}",
+    )
+    assert rules == household_rules(spec, notice_date, zip_code)
+    assert rules.program_year == notice_date.year
+    assert rules.rating_area == zip_code // spec.rating_areas.zips_per_area
     by_role = {a.role: a.value for a in amounts}
     limit = by_role["monthly_income_limit"]
     income = by_role["monthly_income_on_file"]
     assert spec.size.min <= size <= spec.size.max
-    assert limit == income_limit(spec, size)
+    assert limit == income_limit(spec, rules, size)
     assert income < limit
     fraction = income / limit
     assert (
@@ -131,19 +151,43 @@ def test_household_amounts_are_consistent(data_cfg: DataConfig, seed: int) -> No
         <= fraction
         <= spec.income_fraction_of_limit.max
     )
-    assert by_role["monthly_premium"] == premium_for(spec, income, limit)
+    assert by_role["monthly_premium"] == premium_for(spec, rules, income, limit)
     for amount in amounts:
         assert amount.value == amount.value.quantize(Decimal("0.01"))
         assert amount.label == spec.labels[amount.role]
 
 
-def test_premium_tiers_include_zero_and_rise_with_income(data_cfg: DataConfig) -> None:
+def test_premium_is_a_rising_share_of_income(data_cfg: DataConfig) -> None:
     spec = data_cfg.notice_types[CRR].household
+    rules = household_rules(spec, date(2026, 6, 1), 250)
     limit = Decimal("2000.00")
-    assert premium_for(spec, Decimal("100.00"), limit) == Decimal("0.00")
-    premiums = [premium_for(spec, limit * Decimal(r) / 100, limit) for r in range(1, 100)]
+    assert premium_for(spec, rules, Decimal("100.00"), limit) == Decimal("0.00")
+    incomes = [limit * Decimal(r) / 100 for r in range(1, 100)]
+    premiums = [premium_for(spec, rules, i, limit) for i in incomes]
     assert premiums == sorted(premiums)
-    assert premiums[-1] == spec.premium_tiers[-1].premium
+    top = spec.program_years[2026].premium_tiers[-1].percent_of_income
+    assert premiums[-1] == (incomes[-1] * top / 100).quantize(Decimal("0.01"))
+    with pytest.raises(ConsistencyError, match="not below the limit"):
+        premium_for(spec, rules, limit, limit)
+
+
+def test_limits_vary_by_rating_area_and_program_year(data_cfg: DataConfig) -> None:
+    """Version 1 had one limit per household size; now each area and year has its own."""
+    spec = data_cfg.notice_types[CRR].household
+    areas = range(100 // spec.rating_areas.zips_per_area, 500 // spec.rating_areas.zips_per_area)
+    factors = [cost_factor(spec, a) for a in areas]
+    assert all(
+        spec.rating_areas.cost_factor.min <= f <= spec.rating_areas.cost_factor.max for f in factors
+    )
+    assert len(set(factors)) > len(factors) * 0.9
+    limits = {
+        income_limit(spec, household_rules(spec, date(year, 3, 1), zip_code), 3)
+        for year in spec.program_years
+        for zip_code in range(100, 500)
+    }
+    assert len(limits) > len(spec.program_years) * len(areas) * 0.9
+    with pytest.raises(ConsistencyError, match="no household program year"):
+        household_rules(spec, date(2030, 1, 1), 250)
 
 
 @settings(max_examples=60)
@@ -193,6 +237,7 @@ def test_es_mx_misspelling_is_corrected(data_cfg: DataConfig) -> None:
     assert source.correct("Ana Rodríquez") == "Ana Rodríguez"
     assert source.correct("Rodríquez Rodríquez") == "Rodríguez Rodríguez"
     assert source.correct("Ana Rodríquezz") == "Ana Rodríquezz"  # whole words only
+    assert source.correct("Alta  Gracia Palacios") == "Alta Gracia Palacios"  # Faker's double space
     names = [draw_name(random.Random(i), derive_seed(3, i), (source,))[0] for i in range(3000)]  # noqa: S311
     surnames = Counter(n.split(" ")[-1] for n in names)
     assert surnames["Rodríquez"] == 0

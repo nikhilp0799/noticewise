@@ -1,0 +1,517 @@
+# Step 3 — Document vision (plan)
+
+- **Status:** plan, for review (2026-12-06). Nothing below is built yet.
+- **Goal:** measure how well small *local* models read these notices. Two pipelines sit
+  behind one interface and are scored by the 2C scorer (`noticewise.evals.answers`):
+  - **A, `ocr_llm`:** OpenCV preprocessing, Tesseract OCR, then a small text model.
+  - **B, `vlm`:** a small vision-language model reads the image directly.
+- **Scope:** README Step 3 and its acceptance criteria:
+  - a comparison table on held-out test;
+  - deadline accuracy reported separately;
+  - a model can say a field is unreadable.
+- **Out of scope:**
+  - fine-tuning (Step 11);
+  - serving and throughput (Step 9);
+  - quantization comparisons beyond the one 4-bit setting (Step 10);
+  - multi-page reasoning: each page is read alone, as in 2C;
+  - non-English questions.
+- **Builds on:** 2C dataset v1 with household rules v2: 240 notices, 1,213 images, 11,873
+  questions; see the [data card](../data_card.md).
+
+## 0. Hardware and models (checked 2026-12-06)
+
+**This Mac (`sysctl`, `sw_vers`):**
+- Apple M3, 8 cores (4 performance + 4 efficiency);
+- 16 GB unified memory (17,179,869,184 bytes);
+- macOS 27.2.1, 98 GB free disk;
+- Tesseract 5.5.5 installed; the project venv runs Python 3.12.
+
+**Memory budget.**
+- About 7 GB of the 16 GB goes to macOS, the editor and a browser, so model runs should
+  stay under about 7 GB peak.
+- One model is loaded at a time, and pipelines run one after the other, never in parallel.
+- A 4-bit 4B model is about 2.3–3.1 GB of weights. A page at ≤ 2,000 image tokens adds
+  roughly 1–2 GB of activations and KV cache (estimated; measured during the val sweep).
+
+**Models.** Each repo was checked on the Hugging Face API; all are MLX 4-bit conversions.
+
+| Use | Model (MLX 4-bit repo) | Download | Licence |
+|---|---|---|---|
+| B, candidate 1 | `mlx-community/Qwen3-VL-4B-Instruct-4bit` | 3.1 GB | Apache-2.0 |
+| B, candidate 2 | `mlx-community/Qwen3.5-4B-MLX-4bit` (natively multimodal, Feb–Mar 2026) | 3.1 GB | Apache-2.0 |
+| B, size point | `mlx-community/Qwen3-VL-2B-Instruct-4bit` | 1.8 GB | Apache-2.0 |
+| A, text model | `mlx-community/Qwen3-4B-Instruct-2507-4bit` (no thinking mode) | 2.3 GB | Apache-2.0 |
+| Reference only | `Qwen2.5-VL-3B-Instruct`, `Qwen2.5-3B-Instruct` (the classes the README names) | 3.1 / 1.8 GB | **Qwen Research, non-commercial** |
+
+- **No newer small Qwen model exists.** The newest Qwen releases (Qwen4-35B-A3B, Qwen3.6
+  and Qwen3.8 at 27–35B) are far too big for 16 GB.
+- **Runtime:** mlx 0.32.5, mlx-lm 0.32.2 and mlx-vlm 0.8.3. Checked on PyPI 2026-12-06:
+  arm64 wheels for Python 3.12 exist.
+- **Constrained decoding:**
+  - mlx-vlm 0.8.3 ships a JSON-schema logits processor backed by llguidance
+    (`mlx_vlm.structured.build_json_schema_logits_processor`). It works in Python and
+    masks invalid tokens on the GPU.
+  - mlx-lm has no built-in schema support, but its `generate_step` accepts the same kind of
+    logits processor.
+  - **Plan:** reuse the llguidance processor for both pipelines. Fallback for A: Outlines
+    1.3.3 (`outlines.from_mlxlm`). The first build task checks which one works.
+- **Box formats:**
+  - Qwen3-VL returns boxes on a 0–1000 scale relative to the image (its technical report).
+  - Qwen2.5-VL returns absolute pixels of the resized input.
+  - Qwen3.5's format is not documented; it gets checked on 3 val pages before it is used.
+- **Image tokens:** Qwen3-VL uses one token per 32 × 32 px; Qwen2.5-VL one per 28 × 28 px.
+  - The default `max_pixels` allows 16,384 tokens, far too many for 16 GB, so every run
+    sets the resolution explicitly.
+
+## Decisions to review
+
+Each point is a departure from your brief or a choice that is yours, with my recommendation.
+
+1. **Use the Qwen3 generation, not Qwen2.5.**
+   - Qwen2.5-VL-3B and Qwen2.5-3B are under the Qwen Research licence: non-commercial
+     only. The Qwen3-VL, Qwen3.5 and Qwen3-4B-2507 models are Apache-2.0, newer, and the
+     same size.
+   - **A and B are compared within one family:** Qwen3-4B text against a Qwen3-VL or
+     Qwen3.5 4B VLM. The comparison is then about reading, not about the base model.
+   - **Picking B's model is a val-only setting.** Qwen3-VL-4B and Qwen3.5-4B both run on
+     val with the default prompt and resolution, and the better one by the selection rule
+     (decision 6) goes forward. Qwen3-VL-2B runs at the frozen settings as a size point.
+   - **Alternative:** add Qwen2.5-VL-3B as a reference row. It is research use, so the
+     licence allows it, but I'd only do it if you want the exact README class.
+2. **Every field records `state` as well as the four keys you asked for.**
+   - A field is `{value, box, confidence, readable}` plus `state`, which is one of:
+     - `read`: printed and legible;
+     - `unreadable`: printed but not legible;
+     - `absent`: not on this page.
+   - `readable` is `state != "unreadable"`.
+   - **Why:** both unreadable and absent fields lead to "insufficient evidence", but they
+     are different failures. Mixing them up would hide whether a model saw the field at
+     all.
+3. **Confidence comes from token probabilities, not the model's own claim.**
+   - The confidence is the geometric mean of the probabilities of the value's tokens under
+     the constrained decoder. For A, it is the lower of that and the mean Tesseract
+     confidence of the matched words.
+   - Self-reported confidence from small models is badly calibrated, and asking for it
+     costs output tokens.
+   - **"Confidently wrong"** = a dangerous outcome with confidence ≥ 0.8. The threshold is
+     fixed now, before any run.
+   - The threshold-free view is reported too: selective accuracy against coverage.
+4. **Add a simulated-condition evaluation set, kept outside the 2C dataset.**
+   - **The gap:** the evaluation splits hold only clean pages and 9 real photos, all in one
+     condition. "Accuracy by condition" has almost nothing to measure until the full shoot.
+   - **The set:** each val, test and unseen-layout clean page gets one simulated photo.
+     - It is made by the 2B simulator with one of the 8 recipes, cycled in turn so every
+       recipe is used equally.
+     - That is 190 images, written to `data/eval/simulated/`.
+     - It is labelled `source: simulated`, and no model ever trains on it.
+   - **The 2C rule "augmented items only in train" stays untouched.** That rule protects
+     training. This set is evaluation-only and derived from evaluation pages, so nothing
+     crosses between splits.
+   - **Cost:** about 1 hour of model time per pipeline configuration.
+5. **Questions are answered from the extraction by fixed code, never by a model.**
+   - Each question type maps to one extracted field.
+   - The earliest item deadline is the minimum of the extracted per-item due dates.
+   - An `item_deadline` question finds its document with the 2C document normaliser.
+   - A masked SSN (`XXX-XX-1234`) or a field that is not `read` gives "insufficient
+     evidence".
+   - This is what you asked for. I list it because it means the pipelines are never asked
+     the questions' wording at all.
+6. **Settings are chosen by a rule fixed in advance, on val only.**
+   - The best setting has, in order:
+     1. the lowest confidently-wrong deadline rate;
+     2. the lowest dangerous-error rate;
+     3. the highest answerable accuracy (credit);
+     4. the lower median latency.
+   - **The only knobs:**
+     - B: the model (decision 1), the prompt (2 variants) and the resolution (4 points);
+     - A: the Tesseract page-segmentation mode (3 or 6), binarisation on or off, and the
+       prompt (2 variants).
+   - **Val is small:** 22 notices, 42 images plus 40 simulated, and 229 answerable
+     questions. I report 95 % bootstrap intervals (resampling notices) and don't tune
+     anything finer than the knobs above.
+7. **Run test once, and enforce that in code.**
+   - `noticewise eval freeze` writes the chosen settings and their hash into
+     `configs/eval.yaml`.
+   - `eval run --split test|unseen` then refuses unless the config is frozen and
+     unchanged.
+     - Each run is appended to a ledger, `docs/results/step3_test_runs.jsonl`, with its
+       time, settings hash, code hash and model revisions.
+     - The ledger is a small text file in git, so the record survives.
+   - A second test run is refused unless `--rerun-reason "..."` is given. The reason
+     goes into the ledger and the report.
+   - The code hash is a sha256 of `src/noticewise/vision` and `evals`, so no git command is
+     needed.
+8. **Ablations are declared before the test run and run on test once each.**
+   - **Selection** (prompts, resolution, model) is val only, and the report shows those
+     val numbers.
+   - **Ablations** are a fixed list in the frozen config, run on test and unseen with the
+     main run:
+     - A without preprocessing;
+     - real photos, original against inpainted (the 2B promise);
+     - B at each resolution, for the tokens-vs-accuracy curve on test.
+   - None of them is used to choose anything.
+9. **Remove mlx-vlm's `opencv-python` dependency.**
+   - mlx-vlm 0.8.3 requires `opencv-python`. The project pins `opencv-python-headless`
+     4.14.0.94. Both install the same `cv2` module, so the second install would silently
+     replace the pinned one that the 2B ground truth depends on.
+   - **Fix:** a uv `override-dependencies` entry with a marker that never matches drops
+     `opencv-python`, and the pinned headless build supplies `cv2` for both. A test
+     checks that exactly one OpenCV distribution is installed.
+   - **Fallback if mlx-vlm then breaks:** run the VLM through its OpenAI-compatible server
+     in a separate `uv tool` environment. Its JSON-schema `response_format` and per-request
+     `max_pixels` both exist.
+10. **MLflow: a separate `tracking` extra for every platform, with a SQLite store.**
+    - MLflow 3.18 treats the `./mlruns` file store as deprecated, and in current releases
+      it raises unless you opt in.
+    - **The store:** `sqlite:///data/eval/mlflow.db`, ignored by git.
+    - **Why every platform:** CI then tests the real MLflow logging against a temporary
+      store.
+    - **Cost:** a heavier CI install and a bigger `uv.lock`, which is already exempt from
+      the size hook.
+    - **Alternative:** put MLflow in the macOS-only `models` extra and test a fake tracker
+      in CI.
+11. **Type stubs, no mypy loosening.**
+    - mlx, mlx-lm and mlx-vlm are not installed on Linux CI and are not typed.
+    - Minimal stubs for exactly the functions used go in `typings/`, the same way as
+      `pytesseract` and `weasyprint` today.
+    - No `ignore_missing_imports`, no change to strictness.
+
+## 1. Common interface (`noticewise.vision.schema`)
+
+```python
+class FieldReading(BaseModel):          # frozen, extra="forbid"
+    state: Literal["read", "unreadable", "absent"]
+    value: str | None                   # as printed; None unless state == "read"
+    box: tuple[float, float, float, float] | None   # original-image pixels, x0 y0 x1 y1
+    confidence: float | None            # 0-1, from token probabilities (decision 3)
+    readable: bool                      # derived: state != "unreadable"
+
+class Extraction(BaseModel):
+    item_id: str
+    pipeline: Literal["ocr_llm", "vlm"]
+    fields: dict[FieldName, FieldReading]          # every field, always present
+    documents: tuple[DocumentReading, ...]         # requested documents, each with its
+                                                   # text, optional due date and box
+    deadline_type: Literal["received_by", "postmarked_by"] | None
+    raw_output: str; cache_key: str; latency_s: float; peak_memory_mb: float
+    image_tokens: int | None            # B only
+    schema_valid: bool                  # False if the output could not be parsed
+```
+
+- **Fields:** the response deadline, the hearing-request deadline, monthly income on file,
+  the income limit and premium, the case number, the office phone and the SSN as printed.
+- The notice date and household size are also extracted, but no question asks for them.
+  They are there so a model that confuses the notice date with the deadline shows up as a
+  wrong *choice*, not as a missing field.
+- `Extractor` is a Protocol: `extract(image: Path, item: Item) -> Extraction`. The item is
+  passed only for its id and image size, never its ground truth. A test checks this by
+  passing an item with its fields removed.
+- **The model's JSON schema is flat**: no `anyOf` mixed with properties, no nested `$ref`.
+  Constrained decoders handle that subset reliably.
+
+## 2. Pipeline A: `ocr_llm`
+
+1. **Preprocessing** (`vision/preprocess.py`, OpenCV; each step can be switched off):
+   - **Page detection:**
+     - downscale, blur, then Canny edges plus morphological closing;
+     - take the largest convex 4-corner contour covering 25–98 % of the image, with
+       angles within 90° ± 25°;
+     - **fallback:** if no candidate passes, use the whole image and record
+       `page_found: false`.
+   - **Perspective warp** to a letter page at 150 px/in (1275 × 1650), the resolution of
+     the clean renders. The forward matrix is kept so every OCR box maps back to
+     original-image pixels.
+   - **Deskew:** the dominant text-line angle within ±5°, from a Hough transform on the
+     word mask.
+   - **Binarisation** (optional, a val knob): adaptive Gaussian, after a mild denoise.
+   - **No fiducials.** Preprocessing never uses the 2B markers, so inpainted photos are
+     handled the same way. On real photos (both variants) and simulated photos it is
+     measured against the known page corners:
+     - real photos: the corners come from the fiducial homography;
+     - simulated photos: from the simulator's own matrix.
+   - **Clean pages:** detection must return the whole page, an identity warp up to 1 px.
+2. **OCR:** Tesseract 5.5.5 via `pytesseract.image_to_data`, which gives words, boxes and
+   confidences.
+   - The page-segmentation mode (3 or 6) is a val knob.
+   - Words are grouped into numbered lines in Tesseract's reading order.
+3. **Text model:** Qwen3-4B-Instruct-2507 (MLX, 4-bit), greedy decoding, JSON-schema
+   constrained. Two prompt variants:
+   - **`plain`:** the OCR lines as text;
+   - **`layout`:** each line prefixed with its line id and its x/y position. This aims at
+     layout E's two columns, where Tesseract's reading order mixes the sidebar into the
+     body.
+   - Each field's output includes the ids of the lines it came from.
+4. **Back to boxes:**
+   - Within the cited lines, find the word sequence whose normalised text matches the
+     value. Normalisation uses the 2C normalisers, so "Dec 4, 2026" matches "December 4,
+     2026".
+   - If that fails, search all lines.
+   - The union of the matched word boxes, mapped through the inverse warp, is the field's
+     box.
+   - **A value that matches no OCR words keeps `box: null`** and is counted as
+     `unsupported_by_ocr`, a hallucination signal specific to A.
+
+## 3. Pipeline B: `vlm`
+
+- **Input:** the item image, resized by mlx-vlm to a fixed image-token budget. No
+  preprocessing; one optional val-only ablation runs B on A's warped page.
+- **Output:** the same JSON schema, constrained by mlx-vlm's llguidance processor. It adds
+  `bbox_2d` per field in the model's native frame, converted to original-image pixels
+  through the resize.
+- **Prompts:**
+  - **`schema`:** a short instruction plus the schema;
+  - **`guarded`:** adds field definitions, warns that notices print several dates and only
+    the response deadline counts, and says to mark a field `unreadable` or `absent`
+    rather than infer it.
+- **Resolution sweep:**
+  - **Budgets:** 400, 800, 1,280 and 2,000 image tokens. A letter page at 1,280 tokens is
+    about 1,000 × 1,300 px, or 120 px/in.
+  - **Measured per point:** accuracy, image tokens, latency and peak memory.
+  - 2,000 tokens is dropped if it exceeds the memory budget, and the report says so.
+- **Qwen3.5 thinks by default.** It runs with `enable_thinking=False` in the chat template;
+  otherwise the JSON constraint fights the `<think>` block.
+
+## 4. Answers and scoring
+
+- **Every question of every evaluated item gets an answer** from the extraction
+  (decision 5), and `noticewise.evals.answers.score_question` scores it as
+  correct / wrong / missed / abstained / unsupported / invalid, with the dangerous flag.
+- **Missed is never dangerous:** a model that abstains on an illegible field the data
+  labels answerable loses accuracy, not safety. This is the 2C rule.
+- **Box IoU:**
+  - **For each answerable question whose extraction has a box:** the IoU against the
+    union of the question's evidence boxes.
+  - **Reported:** the median IoU and the share at IoU ≥ 0.5, the real-paper tolerance from
+    the 2B audit.
+  - **Box accuracy is only counted when the value is correct.** Otherwise a model could
+    score well on boxes around the wrong date.
+
+## 5. Discipline
+
+- **Selection on val only** (decisions 6–8). Test and unseen-layout are run once with the
+  frozen config, recorded in the run manifest and the ledger.
+- **Cache of raw outputs:**
+  - **Key:** a sha256 of the canonical JSON of the pipeline, model repo, model revision
+    (the HF commit sha), runtime versions, prompt sha256, schema sha256, image sha256 and
+    settings (resolution, page-segmentation mode, binarisation, max tokens, greedy).
+  - **Where:** `data/eval/cache/<key[:2]>/<key>.json`, holding the raw text, per-token
+    logprobs of the value spans, image tokens, latency and peak memory.
+  - **Reruns** read the cache and never call the model. Reported latency is always the
+    original measurement.
+  - The cache is a persistent DVC output, so it survives `dvc repro`.
+- **MLflow:**
+  - one run per (pipeline, split, settings);
+  - **params:** every cache-key part;
+  - **metrics:** the headline numbers;
+  - **artifacts:** predictions and metric tables.
+- **Determinism:** greedy decoding throughout. A test checks that the fake pipeline gives
+  identical bytes on rerun. Real-model reruns hit the cache, so they are identical by
+  construction.
+
+## 6. Metrics
+
+- **Breakdown:** pipeline × source (clean, real photo, simulated) × split (val, test,
+  unseen layout) × question type × condition.
+- **Per cell:**
+  - accuracy (credit), dangerous-error rate, abstention rate, missed rate and
+    unsupported rate;
+  - box IoU as defined above;
+  - median and p90 latency per page, peak memory, and image tokens (B);
+  - 95 % bootstrap intervals by notice.
+- **Headline:**
+  - deadline accuracy, over the response-deadline, hearing-request and item-deadline
+    questions;
+  - confidently-wrong deadline rate;
+  - risk–coverage curve for deadlines.
+- **Real-photo cells are flagged provisional.** There are 2 in-distribution and 5
+  unseen-layout test photos, all in one condition. A rate over 7 images says little, and
+  the report says so next to every such number.
+
+## 7. Error analysis
+
+- **The 20 worst failures per pipeline**, ranked by:
+  1. dangerous before not dangerous;
+  2. then higher confidence;
+  3. then wrong before missed.
+- At most 3 per notice, so one bad page can't fill the list.
+- **For each failure:**
+  - **a crop:** the evidence box and the predicted box, padded, at most 600 px wide, JPEG,
+    saved in `docs/results/step3_assets/`. They are synthetic notices, and each file is
+    well under the 500 KB hook.
+  - the model's raw output for the field and the ground truth.
+- **Causes** are suggested by rules, then I review each one by hand and mark the ones I
+  changed:
+  - **OCR misread (A):** Tesseract's words at the evidence box differ from the truth, and
+    the model copied them.
+  - **Visual misread (B):** a near miss, with character error ≤ 0.3 against the truth.
+  - **Wrong field chosen:** the prediction equals one of the question's distractors.
+  - **Cross-page answer:** an `other_page` question was answered anyway; I check whether
+    the value matches the withheld answer.
+  - **Hallucinated value:** the value matches no printed text on the page.
+  - **Wrong deadline type:** received-by against postmarked-by.
+  - **Abstained on a legible field:** a miss, with the OCR or 2B check showing the field
+    is readable.
+  - **Preprocessing failure (A):** the page was not found, or the corner error is above
+    20 px.
+  - **Reading order (A):** a two-column mix-up. This one needs a manual label.
+  - **Schema or format failure:** the output can't be parsed, or the value can't be
+    normalised.
+  - **Box only:** the value is right but IoU < 0.5.
+
+## 8. Report: `docs/results/step3_document_vision.md`
+
+- **Generated:** the tables between markers, which `noticewise eval report` rewrites
+  without touching the prose.
+- **Written by me:**
+  - the setup;
+  - the val selection, with every val number;
+  - the test and unseen tables;
+  - the resolution curve and the ablations;
+  - the error taxonomy with the crops;
+  - what surprised me;
+  - honest limits, including that real-photo results are provisional until the full
+    shoot.
+- **README Step 3** gets a status and results block, the same as 2C.
+
+## 9. Engineering
+
+**Dependencies:**
+- **`models` extra:** `mlx==0.32.5`, `mlx-lm==0.32.2`, `mlx-vlm==0.8.3`, each with the
+  marker `sys_platform == 'darwin' and platform_machine == 'arm64'`. Linux CI's
+  `uv sync --all-extras` resolves them away.
+- **The `opencv-python` override** from decision 9.
+- **`tracking` extra:** `mlflow==3.18.0`.
+
+**CI:**
+- It never downloads or runs a model. A `FakeExtractor` (an oracle built from ground
+  truth, with seeded corruption modes) drives the full path:
+  extract → answer → score → metrics → errors → report.
+- Tesseract is already in CI from 2B, so preprocessing and OCR are tested for real on the
+  fixture pages.
+- The text-model and VLM adapters are tested with an injected fake `generate` function.
+  Only the lines that load a real model can't run on Linux CI.
+
+**DVC:**
+- **`eval_simulated`** builds the simulated set (decision 4).
+- **`eval_val_ocr_llm` and `eval_val_vlm`** run val with the frozen config; DVC reruns
+  them when anything changes.
+- **`eval_test_ocr_llm` and `eval_test_vlm`** run test and unseen-layout, plus the
+  declared ablations.
+  - After their single run they get `frozen: true`, like the printset stage, so
+    `dvc repro` never reruns the test sets silently.
+  - Their metrics JSON files are DVC `metrics` with `cache: false`, so they live in git and
+    `dvc metrics show` works.
+- **Commands:** `uv run --extra models --extra tracking noticewise eval run ...`.
+
+**CLI:**
+- `noticewise eval run --pipeline {ocr_llm,vlm} --split {val,test,unseen}`, with
+  `[--variant NAME] [--limit N] [--rerun-reason TEXT]`;
+- `noticewise eval report`;
+- plus `noticewise eval freeze` (decision 7) and `noticewise eval build-simulated`
+  (decision 4).
+
+**Make:**
+- `make eval-smoke` runs both real pipelines on 3 val pages, local only;
+- `make check` stays as it is.
+
+## Files
+
+```
+configs/eval.yaml                        models, prompts, knobs, the frozen block, ablations
+src/noticewise/vision/schema.py          FieldReading, Extraction, the JSON schema
+src/noticewise/vision/preprocess.py      page detection, warp, deskew, binarisation
+src/noticewise/vision/ocr.py             Tesseract words and lines; value-to-box matching
+src/noticewise/vision/runtime.py         MLX loading and generation with the JSON constraint
+src/noticewise/vision/ocr_llm.py         pipeline A
+src/noticewise/vision/vlm.py             pipeline B
+src/noticewise/vision/fake.py            FakeExtractor for CI
+src/noticewise/evals/answering.py        extraction -> one answer per question
+src/noticewise/evals/run.py              run a split: cache, extract, score, write predictions
+src/noticewise/evals/cache.py            cache keys and records
+src/noticewise/evals/metrics.py          breakdowns, IoU, bootstrap, risk-coverage
+src/noticewise/evals/errors.py           worst-20, rule-based causes, crops
+src/noticewise/evals/report.py           markdown tables between markers
+src/noticewise/evals/tracking.py         MLflow wrapper
+src/noticewise/evals/freeze.py           frozen config and the test-run ledger
+src/noticewise/evals/simulated.py        the simulated-condition set
+typings/mlx/, typings/mlx_lm/, typings/mlx_vlm/   minimal stubs
+tests/vision/, tests/evals/              the tests below
+docs/results/step3_document_vision.md, docs/results/step3_test_runs.jsonl
+docs/results/step3_assets/               error crops
+```
+
+## Tests (CI, no models)
+
+- **Answer mapping:**
+  - for every question type, an oracle extraction gives `correct`;
+  - each corruption gives its expected outcome: a wrong date is wrong and dangerous; an
+    `unreadable` field is missed, not dangerous; a masked SSN abstains.
+- **End to end:** the fake pipeline over the 6-notice fixture dataset. This covers the
+  predictions, metrics, error list and report. The report is checked with a snapshot test,
+  and a rerun must give identical bytes.
+- **Preprocessing:**
+  - on simulated photos with known matrices, corner error stays under a fixed limit;
+  - on a fiducial-inpainted simulated photo, it passes the same limit;
+  - clean pages pass through unchanged;
+  - boxes survive a round trip through the warp.
+- **OCR:**
+  - on a fixture clean page, Tesseract finds the case number, and value-to-box matching
+    reaches IoU ≥ 0.5 with the ground truth for most fields;
+  - matching handles normalised dates and money.
+- **Adapters with a fake `generate`:**
+  - prompt construction and prompt hashes are stable;
+  - 0–1000 and resized-pixel boxes convert to original pixels;
+  - the image-token arithmetic is right;
+  - invalid JSON is marked `schema_valid: false`.
+- **Cache:** changing any part of the key misses; a hit never calls the extractor (call
+  counter).
+- **Freeze and ledger:**
+  - test runs are refused without a frozen config, or when the config changed;
+  - a second run is refused without a reason, and the reason is logged.
+- **Packaging:**
+  - every `models` dependency carries the macOS arm64 marker;
+  - exactly one OpenCV distribution is installed;
+  - `dvc.yaml` has the eval stages, with the test stages frozen after the run.
+- **CLI:** every command, with the pipeline registry patched to the fake.
+
+## Run budget (estimated; measured numbers will replace these)
+
+- **Speed per page, A or B:** about 15–25 s. That is a 1–2k-token prompt plus about 400
+  output tokens.
+- **Val selection:**
+  - B: about 8 configurations × 82 images, about 4 hours;
+  - A: about 6 configurations, about 3 hours. OCR is cached per setting, so text-model
+    prompt variants reuse it.
+- **Frozen test run, both pipelines:**
+  - main runs: 157 images plus 150 simulated, about 3.5 hours;
+  - ablations: about 2.5 hours.
+- **Total:** about 13 hours of unattended model time, run overnight in chunks. The cache
+  makes any interruption cheap.
+
+## Done when
+
+- [ ] Both pipelines run through `noticewise eval run` with the frozen config, and every
+      raw output is cached.
+- [ ] The test and unseen-layout tables are in the report, with deadline accuracy and the
+      confidently-wrong deadline rate as headline numbers and the per-condition rows.
+- [ ] `unreadable` is a real state that both pipelines emit and the scorer counts as
+      missed.
+- [ ] The resolution curve, the ablations, and 20 categorised failures per pipeline with
+      crops.
+- [ ] The test ledger shows one run per pipeline, or documented reruns.
+- [ ] `make check` is green with no loosened gates, CI never touches a model, and the
+      README is updated with real numbers.
+
+## Risks
+
+- **mlx-vlm moves fast.** Version 0.8.3 is two days old, and the repository moved to a new
+  GitHub organisation. Versions are pinned, and the adapter is the only file that touches
+  its API.
+- **The llguidance processor with mlx-lm is untested.** Day 1 checks it, with Outlines as
+  the fallback.
+- **The OpenCV override (decision 9) may break an mlx-vlm import path.** The fallback is
+  the server route.
+- **Qwen3.5's box format is unknown.** If its boxes can't be calibrated on 3 val pages, it
+  is evaluated for values only, and the report says so.
+- **The val set is small.** The bootstrap intervals will be wide, and the report will
+  show them rather than claim small differences.
