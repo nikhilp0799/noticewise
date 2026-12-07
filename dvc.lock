@@ -1,7 +1,7 @@
 schema: '2.0'
 stages:
   printset:
-    cmd: uv run noticewise data printset --n 40 --seed 0 --out
+    cmd: uv run noticewise data printset --n 40 --seed 0 --out 
       data/printsets/printset-s0-n40 --overwrite
     deps:
     - path: configs/data.yaml
@@ -36,13 +36,13 @@ stages:
       size: 16613443
       nfiles: 120
   generate:
-    cmd: uv run noticewise data generate --n 200 --seed 0 --out
-      data/synthetic/s0-n200 --overwrite
+    cmd: uv run noticewise data generate --n 200 --seed 1 --out 
+      data/synthetic/s1-n200 --overwrite
     deps:
     - path: configs/data.yaml
       hash: md5
-      md5: d8206dfd4dc1d0aa8976f091f91b2cb1
-      size: 6461
+      md5: c8876057c9bc5325fd821d886c9cb027
+      size: 7868
     - path: data/templates
       hash: md5
       md5: f952162127e4b3f9d2fa461e45bf40ae.dir
@@ -54,16 +54,16 @@ stages:
       size: 7130
     - path: src/noticewise/data/config.py
       hash: md5
-      md5: c66fec0b35855079670df3989cf31e43
-      size: 15255
+      md5: bb4950ece2858dc60d3f6eb5f5dc2aed
+      size: 17069
     - path: src/noticewise/data/consistency.py
       hash: md5
-      md5: 70e4e8e80d468eecab8b002e63ba010e
-      size: 3255
+      md5: 5ee39bc8156fadf5042f4eb4ba8432a8
+      size: 6599
     - path: src/noticewise/data/fakes.py
       hash: md5
-      md5: 704112c2a10e3673c6754e47ac367bef
-      size: 12789
+      md5: da5cac113fe67bcdf4f5ab67af32d286
+      size: 13292
     - path: src/noticewise/data/fonts.py
       hash: md5
       md5: b19ebfeea9c569ffe93ca95a7b8f5933
@@ -74,8 +74,8 @@ stages:
       size: 4207
     - path: src/noticewise/data/generate.py
       hash: md5
-      md5: 580318bbef30e0f376586b8c7e9e728a
-      size: 12380
+      md5: d50c8ad264a9557e3604ffb066fc8ee8
+      size: 12543
     - path: src/noticewise/data/locate.py
       hash: md5
       md5: 63eec0d4ae02e88fa774bb520f087424
@@ -90,16 +90,16 @@ stages:
       size: 8939
     - path: src/noticewise/data/schema.py
       hash: md5
-      md5: bb4004a00db7828c3299ec0e790f3cf6
-      size: 15715
+      md5: 5af5243b23bff99798f19c31cd9c2b60
+      size: 16170
     outs:
-    - path: data/synthetic/s0-n200
+    - path: data/synthetic/s1-n200
       hash: md5
-      md5: 9394480616859fee65a5f99f935e9e67.dir
-      size: 72633885
+      md5: d78464268dae4bd7486d134108b47786.dir
+      size: 72614811
       nfiles: 568
   ingest:
-    cmd: uv run noticewise data ingest-photos --raw data/photos/raw --printset
+    cmd: uv run noticewise data ingest-photos --raw data/photos/raw --printset 
       data/printsets/printset-s0-n40 --out data/photos/curated
     deps:
     - path: configs/photos.yaml
@@ -155,7 +155,7 @@ stages:
       size: 140766290
       nfiles: 59
   audit:
-    cmd: uv run noticewise data audit-photos --curated data/photos/curated
+    cmd: uv run noticewise data audit-photos --curated data/photos/curated 
       --printset data/printsets/printset-s0-n40 --out data/photos/audit
     deps:
     - path: data/photos/curated
@@ -204,19 +204,19 @@ stages:
       md5: d9e8cbcd0c724832163026eafa7913a0.dir
       size: 16613443
       nfiles: 120
-    - path: data/synthetic/s0-n200
+    - path: data/synthetic/s1-n200
       hash: md5
-      md5: 9394480616859fee65a5f99f935e9e67.dir
-      size: 72633885
+      md5: d78464268dae4bd7486d134108b47786.dir
+      size: 72614811
       nfiles: 568
     - path: src/noticewise/data/dataset/build.py
       hash: md5
-      md5: 04aa0cd06c0a90368e8a36eeae279a0e
-      size: 16336
+      md5: c3796c1c40c0258cf50c55a52bde4e3d
+      size: 18162
     - path: src/noticewise/data/dataset/config.py
       hash: md5
-      md5: 1fccd814e044f93de9c2ed75edbe4ca4
-      size: 7817
+      md5: 5ac611f2860bb67e9b6db4eac3ec7dbc
+      size: 8007
     - path: src/noticewise/data/dataset/items.py
       hash: md5
       md5: 137cc6ee09358cc2ecbb8d536423e3c1
@@ -238,7 +238,7 @@ stages:
         out_dir: data/dataset
         sources:
           synthetic_runs:
-          - data/synthetic/s0-n200
+          - data/synthetic/s1-n200
           printsets:
           - data/printsets/printset-s0-n40
           curated_photos: data/photos/curated
@@ -257,21 +257,21 @@ stages:
     outs:
     - path: data/dataset/splits
       hash: md5
-      md5: e9eec8209aeb8db682bd730216e51642.dir
-      size: 114627808
+      md5: bed6de6085c0b80982b404401c158cc0.dir
+      size: 115477114
       nfiles: 31
   augment:
     cmd: uv run noticewise data build-dataset --step augment
     deps:
     - path: data/dataset/splits
       hash: md5
-      md5: e9eec8209aeb8db682bd730216e51642.dir
-      size: 114627808
+      md5: bed6de6085c0b80982b404401c158cc0.dir
+      size: 115477114
       nfiles: 31
-    - path: data/synthetic/s0-n200
+    - path: data/synthetic/s1-n200
       hash: md5
-      md5: 9394480616859fee65a5f99f935e9e67.dir
-      size: 72633885
+      md5: d78464268dae4bd7486d134108b47786.dir
+      size: 72614811
       nfiles: 568
     - path: src/noticewise/data/dataset/augment.py
       hash: md5
@@ -438,21 +438,21 @@ stages:
     outs:
     - path: data/dataset/augmented
       hash: md5
-      md5: 6948a2ccd7b6cfb8aa4b3bd4bffb4bc1.dir
-      size: 523003340
-      nfiles: 662
+      md5: d2a7d5b1a5322ce4d7f1a555067405fd.dir
+      size: 598061844
+      nfiles: 749
   questions:
     cmd: uv run noticewise data build-dataset --step questions
     deps:
     - path: data/dataset/augmented
       hash: md5
-      md5: 6948a2ccd7b6cfb8aa4b3bd4bffb4bc1.dir
-      size: 523003340
-      nfiles: 662
+      md5: d2a7d5b1a5322ce4d7f1a555067405fd.dir
+      size: 598061844
+      nfiles: 749
     - path: data/dataset/splits
       hash: md5
-      md5: e9eec8209aeb8db682bd730216e51642.dir
-      size: 114627808
+      md5: bed6de6085c0b80982b404401c158cc0.dir
+      size: 115477114
       nfiles: 31
     - path: src/noticewise/data/dataset/questions.py
       hash: md5
@@ -466,13 +466,14 @@ stages:
       configs/dataset.yaml:
         questions:
           version: 1
+          overlap_flag_above: 0.25
           templates:
             response_deadline:
-            - What is the deadline to respond to this notice, and must it be
+            - What is the deadline to respond to this notice, and must it be 
               received or postmarked by then?
-            - By what date do I have to send what they asked for, and does that
+            - By what date do I have to send what they asked for, and does that 
               mean received or postmarked?
-            - When is my response due? Is that the date they must receive it or
+            - When is my response due? Is that the date they must receive it or 
               the postmark date?
             hearing_request_deadline:
             - What is the last day to ask for a fair hearing?
@@ -551,6 +552,6 @@ stages:
     outs:
     - path: data/dataset/questions
       hash: md5
-      md5: f0e05bdbafe9f545cd9e176914fa91d0.dir
-      size: 14411956
+      md5: 6976a3f704c052432f9e94cf0b2faf8e.dir
+      size: 16527581
       nfiles: 3

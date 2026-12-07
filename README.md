@@ -8,7 +8,7 @@ Built to mirror the full working stack of an AI engineer: *data → vision → s
 
 ---
 
-## Current build status (updated 2026-12-02)
+## Current build status (updated 2026-12-06)
 
 **This README doubles as the build plan.** It explains *why* each step matters and what "done" looks like. Each step section is tagged with its real status, and every result reported here will be a measured number from a real run — including the ones that come out badly.
 
@@ -305,25 +305,28 @@ There is no public dataset of real people's benefit letters, and there should no
 - **Second ingest of the same 28 photos: 27 accepted, 1 needs review.** The flagged photo (12/14 markers) is just over the non-planarity limit (0.0116); its true box error, 2.5 pt worst, is in line with the accepted photos. All 10 simulated trifolds are still flagged, and all 20 simulated flat photos are accepted.
 - `thresholds_calibrated` stays `false` until real trifold and crumpled photos confirm the fold side. The blur gate still can't be calibrated: no blurry real photos yet (2,109–9,957 against a limit of 40).
 
-**2C result (2026-12-02, measured): splits, augmentation, questions, DVC**
+**2C result (2026-12-02, revised 2026-12-06, measured): splits, augmentation, questions, DVC**
 - **Splits by notice.** Every page, augmented image and photo of a notice lands in one split.
   - `layout_e_two_column` is held out whole as `test_unseen_layout`. It is the one layout that is not the only carrier of something training needs, and it has the most real evaluation photos.
   - The rest are split by a salted hash of the notice id (70 / 10 / 20), so adding data never moves an item. The build refuses a rebuild that would move one, and tests check this.
   - The 8 calibration photos are their own split.
-- **Counts:** 1,053 images.
-  - train: 123 notices; 220 clean pages, 660 augmented, 10 real photos.
-  - val: 14 notices; 25 clean, 2 real.
-  - test: 30 notices; 55 clean, 2 real.
-  - test_unseen_layout: 33 notices; 66 clean, 5 real.
-  - The leakage check passes.
+- **Counts (2026-12-06):** 240 notices, 1,213 images.
+  - train: 139 notices; 249 clean pages, 747 augmented, 10 real photos.
+  - val: 22 notices; 40 clean, 2 real.
+  - test: 40 notices; 72 clean, 2 real.
+  - test_unseen_layout: 39 notices; 78 clean, 5 real.
+  - The leakage check passes, and no item moved.
 - **Real photos in test are thin: 2 in-distribution and 5 unseen-layout.** All 27 accepted photos are in one condition. `noticewise data shoot-list` lists the printed pages to photograph so each test split gets 3 photos per condition, `partial_crop` included.
 - **Augmentation, train only:** 8 recipes reuse the 2B simulator, 3 variants per page. Boxes are mapped through the same matrices as the pixels; measured exact to 0.006–0.042 px, folds and crops included.
-- **10,348 questions** of 11 types, 5,703 answerable and 4,645 "insufficient evidence".
-  - Reasons: the answer is on another page (3,830), no SSN printed (431), a masked SSN (240), out of frame (69), cut off (75).
+- **11,873 questions** of 11 types, 6,576 answerable and 5,297 "insufficient evidence".
+  - Reasons: the answer is on another page (4,386), no SSN printed (489), a masked SSN (278), out of frame (79), cut off (65).
   - The test splits hold no cut-off questions until real `partial_crop` photos exist.
   - Each question lists its own distractors.
   - The scorer (`noticewise.evals.answers`) counts abstaining on an answerable question as missed, never as dangerous.
-- **Overlap of answer values:** 100 % of test income-limit and premium answers also occur in train, because they come from fixed tiers. Office phones overlap 41 % and deadlines 19 %.
+- **Overlap of answer values.** First build (2026-12-02): 100 % of test income-limit and premium answers also occurred in train, because every notice used one table (6 possible limits, 5 possible premiums).
+  - **Fix (household rules version 2, 2026-12-06):** the limit now depends on the program year (the notice date's year) and a rating area derived from the printed home ZIP code (100 areas, each with its own cost factor). The premium is a tier's percentage of income instead of a fixed amount. The 200 synthetic notices were regenerated as a new run with new ids (`s1-n200`). The printed and photographed 40 printset notices keep version 1, because their paper can't change.
+  - **Overlap now (test / unseen layout):** income limit 20 % / 26 %, of which version-2 notices alone give 3 % / 6 %; the rest comes from the printset's version-1 notices. Premium 40 % / 29 %, or 27 % / 9 % on version-2 notices, all of it the $0.00 zero-premium tier. Income on file, case number and SSN: 0 %.
+  - **Still flagged above 25 %:** requested documents (48 % test, 55 % unseen; a fixed list of wordings), office phone (45 % / 41 %; 300 fictional numbers), response deadline (31 % test; dates in a 2-year window), and premium (the $0.00 tier). Per-type numbers are in `questions_manifest.json` (`answer_overlap_flagged`).
 - **Fiducials:** every real photo keeps both the original and an inpainted copy. Questions default to the inpainted one and name both.
 - **DVC:** `dvc repro` rebuilds generate → ingest → audit → splits → augment → questions from the raw photos and a frozen printset, into a local store outside the repository.
   - `dvc init` was not run: it stages its files in git regardless of settings, so its two files were written by hand.

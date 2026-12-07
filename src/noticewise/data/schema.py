@@ -347,6 +347,18 @@ AnyField = (
 )
 
 
+class HouseholdRules(_Frozen):
+    """The income-limit and premium table a notice was generated with (rules version 2+).
+
+    Version 1 notices (the printed and photographed printset) used one table for every
+    notice and record nothing here.
+    """
+
+    version: int = Field(ge=2)
+    program_year: int = Field(ge=2000, le=2100)
+    rating_area: int = Field(ge=0)
+
+
 class Notice(_Frozen):
     """One generated notice: its files, and every printed field with its boxes."""
 
@@ -362,6 +374,7 @@ class Notice(_Frozen):
     png_paths: tuple[str, ...] = Field(min_length=1)
     recipient: Recipient
     fields: NoticeFields
+    household_rules: HouseholdRules | None = None  # None: household rules version 1
 
     def iter_fields(self) -> Iterator[AnyField]:
         """Every located field in the notice, recipient fields included."""

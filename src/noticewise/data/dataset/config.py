@@ -170,6 +170,9 @@ class QuestionSettings(_Frozen):
     version: int = Field(ge=1)
     templates: dict[str, tuple[str, ...]]
     distractor_roles: dict[str, tuple[str, ...]]
+    # A question type whose test answers also occur in train more often than this is
+    # listed in the questions manifest as memorisable.
+    overlap_flag_above: float = Field(gt=0, le=1)
 
     @model_validator(mode="after")
     def _every_type(self) -> Self:

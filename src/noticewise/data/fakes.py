@@ -38,8 +38,13 @@ from noticewise.data.config import (
     NameSource,
     NoticeTypeConfig,
 )
-from noticewise.data.consistency import income_from_fraction, income_limit, premium_for
-from noticewise.data.schema import AmountRole, DateRole, DeadlineType
+from noticewise.data.consistency import (
+    household_rules,
+    income_from_fraction,
+    income_limit,
+    premium_for,
+)
+from noticewise.data.schema import AmountRole, DateRole, DeadlineType, HouseholdRules
 
 SEED_BYTES: Final = 8
 SATURDAY: Final = 5
@@ -100,6 +105,7 @@ class NoticeValues:
     requested_documents: tuple[DocumentValue, ...]
     household_size: int
     amounts: tuple[AmountValue, ...]
+    household_rules: HouseholdRules
 
 
 @cache
@@ -147,14 +153,16 @@ def draw_street(rng: random.Random, jurisdiction: Jurisdiction, number_max: int)
     return f"{rng.randint(1, number_max)} {name} {rng.choice(jurisdiction.street_suffixes)}"
 
 
-def draw_address(rng: random.Random, jurisdiction: Jurisdiction, town: str) -> tuple[str, ...]:
+def draw_address(
+    rng: random.Random, jurisdiction: Jurisdiction, town: str, zip_code: str
+) -> tuple[str, ...]:
     lines = [draw_street(rng, jurisdiction, BUILDING_NUMBER_MAX)]
     if rng.random() < jurisdiction.unit_probability:
         unit = rng.choice(jurisdiction.unit_formats)
         lines.append(
             unit.format(n=rng.randint(1, UNIT_NUMBER_MAX), letter=rng.choice(UNIT_LETTERS))
         )
-    lines.append(f"{town}, {jurisdiction.state_code} {fake_zip(rng, jurisdiction)}")
+    lines.append(f"{town}, {jurisdiction.state_code} {zip_code}")
     return tuple(lines)
 
 
@@ -261,10 +269,14 @@ def draw_documents(
     )
 
 
-def draw_household(rng: random.Random, spec: HouseholdSpec) -> tuple[int, tuple[AmountValue, ...]]:
-    """Household size and the three amounts, drawn together so they are consistent."""
+def draw_household(
+    rng: random.Random, spec: HouseholdSpec, notice_date: date, zip_code: str
+) -> tuple[int, tuple[AmountValue, ...], HouseholdRules]:
+    """Household size and the three amounts, drawn together so they are consistent. The
+    table comes from the notice date's program year and the home ZIP code's rating area."""
+    rules = household_rules(spec, notice_date, int(zip_code))
     size = rng.randint(*_bounds(spec.size))
-    limit = income_limit(spec, size)
+    limit = income_limit(spec, rules, size)
     fraction = (
         Decimal(
             rng.randint(
@@ -275,15 +287,14 @@ def draw_household(rng: random.Random, spec: HouseholdSpec) -> tuple[int, tuple[
         / BASIS_POINTS
     )
     income = income_from_fraction(limit, fraction)
-    premium = premium_for(spec, income, limit)
+    premium = premium_for(spec, rules, income, limit)
     values: dict[AmountRole, Decimal] = {
         "monthly_income_on_file": income,
         "monthly_income_limit": limit,
         "monthly_premium": premium,
     }
-    return size, tuple(
-        AmountValue(role, spec.labels[role], value) for role, value in values.items()
-    )
+    amounts = tuple(AmountValue(role, spec.labels[role], value) for role, value in values.items())
+    return size, amounts, rules
 
 
 def draw_values(
@@ -307,14 +318,18 @@ def draw_values(
         cfg.dates.notice_date_max,
         len(documents) if staggered else 0,
     )
-    household_size, amounts = draw_household(rng, spec.household)
+    home_zip = fake_zip(rng, jurisdiction)
+    address_lines = draw_address(rng, jurisdiction, home_town, home_zip)
+    household_size, amounts, rules = draw_household(
+        rng, spec.household, dates["notice_date"], home_zip
+    )
     deadline_type: DeadlineType = (
         "postmarked_by" if rng.random() < spec.postmarked_by_probability else "received_by"
     )
     return NoticeValues(
         recipient_name=name,
         name_locale=locale,
-        address_lines=draw_address(rng, jurisdiction, home_town),
+        address_lines=address_lines,
         ssn=fake_ssn(rng),
         dates=dates,
         item_deadlines=item_deadlines,
@@ -335,4 +350,5 @@ def draw_values(
         requested_documents=documents,
         household_size=household_size,
         amounts=amounts,
+        household_rules=rules,
     )

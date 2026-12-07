@@ -7,8 +7,11 @@ out_dir: data/dataset
 sources:
   # 2A runs whose pages become clean items. A printset's own notices/ folder is added
   # automatically; a notice id found in two sources must have identical ground truth.
+  # s1-n200 uses household rules version 2 (limit tables per program year and rating
+  # area). It replaced s0-n200 (version 1) on 2026-12-06; seed 1 gives new notice ids, so no
+  # id ever means two different notices. The printset keeps its version 1 notices.
   synthetic_runs:
-    - data/synthetic/s0-n200
+    - data/synthetic/s1-n200
   printsets:
     - data/printsets/printset-s0-n40
   curated_photos: data/photos/curated
@@ -92,6 +95,9 @@ augment:
 
 questions:
   version: 1
+  # Flag a question type when more than this share of its test or unseen-layout answers
+  # also answers a train question (questions_manifest.json: answer_overlap_flagged).
+  overlap_flag_above: 0.25
   # Wording per question type; one is picked per question by a stable hash.
   templates:
     response_deadline:

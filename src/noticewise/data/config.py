@@ -192,8 +192,9 @@ class NameSource(_Frozen):
         return self
 
     def correct(self, name: str) -> str:
-        """Apply the whole-word corrections to a drawn name."""
-        return " ".join(self.corrections.get(word, word) for word in name.split(" "))
+        """Apply the whole-word corrections to a drawn name, with single spaces (Faker
+        es_MX lists "Alta  Gracia" with two)."""
+        return " ".join(self.corrections.get(word, word) for word in name.split())
 
 
 class TaglineTranslations(_Frozen):
@@ -206,40 +207,76 @@ class TaglineTranslations(_Frozen):
 
 
 class PremiumTier(_Frozen):
-    """Premium for incomes below ``below_income_ratio`` * the income limit."""
+    """For incomes below ``below_income_ratio`` * the limit, the premium is
+    ``percent_of_income`` % of the monthly income."""
 
     below_income_ratio: Decimal = Field(gt=0, le=1)
-    premium: Decimal = Field(ge=0, decimal_places=2)
+    percent_of_income: Decimal = Field(ge=0, le=100, decimal_places=2)
 
 
-class HouseholdSpec(_Frozen):
-    """Household size, income limit, income and premium are generated together.
+class ProgramYear(_Frozen):
+    """One year's income-limit formula and premium tiers, before the rating-area factor."""
 
-    limit = base + per_additional_person * (size - 1); income is a fraction of the limit
-    (always below it); the premium is the first tier whose ratio exceeds income / limit.
-    """
-
-    size: IntRange
     income_limit_base: Decimal = Field(gt=0, decimal_places=2)
     income_limit_per_additional_person: Decimal = Field(ge=0, decimal_places=2)
-    income_fraction_of_limit: FractionRange
     premium_tiers: tuple[PremiumTier, ...] = Field(min_length=1)
-    labels: dict[AmountRole, str]
 
     @model_validator(mode="after")
-    def _tiers_and_labels(self) -> Self:
-        if self.size.min < 1:
-            raise ValueError("household size starts at 1")
+    def _tiers(self) -> Self:
         ratios = [t.below_income_ratio for t in self.premium_tiers]
         if ratios != sorted(set(ratios)):
             raise ValueError("premium tiers must have strictly increasing income ratios")
         if ratios[-1] != 1:
             raise ValueError("the last premium tier must cover incomes up to the limit (1.00)")
-        if self.premium_tiers[0].premium != 0:
-            raise ValueError("the lowest premium tier must be $0.00")
-        premiums = [t.premium for t in self.premium_tiers]
-        if premiums != sorted(premiums):
-            raise ValueError("premiums must not decrease as income rises")
+        if self.premium_tiers[0].percent_of_income != 0:
+            raise ValueError("the lowest premium tier must be 0 % of income")
+        percents = [t.percent_of_income for t in self.premium_tiers]
+        if percents != sorted(percents):
+            raise ValueError("premium percentages must not decrease as income rises")
+        return self
+
+
+class CostFactorRange(_Frozen):
+    min: Decimal = Field(gt=0, decimal_places=3)
+    max: Decimal = Field(gt=0, decimal_places=3)
+
+    @model_validator(mode="after")
+    def _ordered(self) -> Self:
+        if self.min > self.max:
+            raise ValueError(f"min ({self.min}) must not exceed max ({self.max})")
+        return self
+
+
+class RatingAreas(_Frozen):
+    """The home ZIP code's rating area (ZIP // ``zips_per_area``) scales the income limits
+    by a cost factor fixed per area: ``min + u * (max - min)``, where ``u`` comes from
+    sha256("<salt>:<area>")."""
+
+    zips_per_area: int = Field(ge=1)
+    cost_factor: CostFactorRange
+    salt: str = Field(min_length=1)
+
+
+class HouseholdSpec(_Frozen):
+    """Household size, income limit, income and premium are generated together.
+
+    The table depends on the program year (the notice date's year) and the rating area of
+    the home ZIP code: limit = (base + per_additional_person * (size - 1)) * area factor,
+    to the cent. Income is a fraction of the limit (always below it); the premium is the
+    first tier's percentage of income whose ratio exceeds income / limit.
+    """
+
+    rules_version: int = Field(ge=2)
+    size: IntRange
+    income_fraction_of_limit: FractionRange
+    rating_areas: RatingAreas
+    program_years: dict[int, ProgramYear] = Field(min_length=1)
+    labels: dict[AmountRole, str]
+
+    @model_validator(mode="after")
+    def _sizes_and_labels(self) -> Self:
+        if self.size.min < 1:
+            raise ValueError("household size starts at 1")
         missing = {"monthly_income_on_file", "monthly_income_limit", "monthly_premium"} - set(
             self.labels
         )
@@ -335,6 +372,15 @@ class DataConfig(_Frozen):
         if bad:
             raise ValueError(f"notice type names must be lowercase slugs: {bad}")
         return value
+
+    @model_validator(mode="after")
+    def _program_years_cover_dates(self) -> Self:
+        years = set(range(self.dates.notice_date_min.year, self.dates.notice_date_max.year + 1))
+        for name, spec in self.notice_types.items():
+            missing = sorted(years - set(spec.household.program_years))
+            if missing:
+                raise ValueError(f"{name}: no household program year for notice years {missing}")
+        return self
 
     def sha256(self) -> str:
         """Hash of the validated config (canonical JSON), recorded in the run manifest.

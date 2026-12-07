@@ -41,7 +41,7 @@ from noticewise.data.render import (
     make_environment,
     render_notice,
 )
-from noticewise.data.schema import Notice
+from noticewise.data.schema import HouseholdRules, Notice
 
 GROUND_TRUTH_FILE: Final = "ground_truth.jsonl"
 MANIFEST_FILE: Final = "manifest.json"
@@ -158,6 +158,7 @@ def build_notice(
     located: dict[str, list[LocatedBox]],
     page_count: int,
     deadline_type: str,
+    household_rules: HouseholdRules | None = None,
 ) -> Notice:
     """Assemble and validate a :class:`Notice` from the fields that were actually printed.
 
@@ -204,6 +205,7 @@ def build_notice(
             "png_paths": [f"{PNG_DIR}/{nid}_p{p}.png" for p in range(page_count)],
             "recipient": recipient,
             "fields": {"deadline_type": deadline_type, **sections},
+            "household_rules": household_rules,
         }
     )
 
@@ -268,6 +270,7 @@ def generate_notice(
         located=located,
         page_count=rendered.page_count,
         deadline_type=values.deadline_type,
+        household_rules=values.household_rules,
     )
     try:
         check_notice(notice, spec.household)

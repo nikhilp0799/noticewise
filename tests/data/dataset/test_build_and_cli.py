@@ -17,7 +17,12 @@ from noticewise.data.dataset.build import (
     SPLIT_MANIFEST,
     SPLITS_DIR,
     BuildError,
+    answer_overlap,
     build_dataset,
+    overlap_flags,
+    read_questions,
+    read_splits,
+    rules_version,
 )
 from noticewise.data.dataset.shootlist import ShootListError, shoot_list, shoot_list_markdown
 from noticewise.data.dataset.stats import dataset_stats, stats_text
@@ -65,6 +70,31 @@ def test_manifests(built: Built) -> None:
     questions = built.result.manifests["questions"]
     assert questions["by_image_variant"]["inpainted"] > 0
     assert set(questions["answer_overlap_with_train"]) >= {"response_deadline", "office_phone"}
+    # Every fixture notice is generated with the current household rules.
+    assert dataset["notices_by_household_rules_version"] == {"2": 6}
+    assert (
+        questions["answer_overlap_with_train_current_rules"]
+        == questions["answer_overlap_with_train"]
+    )
+    assert questions["answer_overlap_flag_above"] == built.cfg.questions.overlap_flag_above
+
+
+def test_overlap_flags_and_legacy_rules(built: Built) -> None:
+    overlap = {
+        "premium": {"val": 0.9, "test": 0.3, "test_unseen_layout": None},
+        "ssn": {"val": 0.9, "test": 0.0, "test_unseen_layout": 0.1},
+    }
+    assert overlap_flags(overlap, 0.25) == {"premium": {"test": 0.3}}
+    assert overlap_flags(overlap, 0.5) == {}
+    notice = next(iter(read_splits(built.out, REPO_ROOT)[1].values())).notice
+    assert rules_version(notice) == 2
+    assert rules_version(notice.model_copy(update={"household_rules": None})) == 1
+    questions = read_questions(built.out)
+    one = questions[0].notice_id
+    limited = answer_overlap(questions, notices=[one])
+    evaluated = {q.split for q in questions if q.notice_id == one and q.split != "train"}
+    for by_split in limited.values():
+        assert all(by_split[s] is None for s in by_split if s not in evaluated)
 
 
 def test_only_accepted_photos_by_default(

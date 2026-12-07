@@ -68,6 +68,8 @@ PHOTOS_SUBDIR: Final = "photos"
 IMAGES_SUBDIR: Final = "images"
 PARTIAL_SUFFIX: Final = ".partial"
 OVERLAP_SPLITS: Final = ("val", "test", "test_unseen_layout")
+FLAG_SPLITS: Final = ("test", "test_unseen_layout")
+LEGACY_RULES_VERSION: Final = 1  # notices that record no household rules
 
 
 class BuildError(Exception):
@@ -330,10 +332,18 @@ def _canonical(q: Question) -> str | None:
         return None
 
 
-def answer_overlap(questions: Sequence[Question]) -> dict[str, dict[str, float | None]]:
+def rules_version(notice: Notice) -> int:
+    rules = notice.household_rules
+    return LEGACY_RULES_VERSION if rules is None else rules.version
+
+
+def answer_overlap(
+    questions: Sequence[Question], *, notices: Iterable[str] | None = None
+) -> dict[str, dict[str, float | None]]:
     """Per type: share of answerable questions in each split whose answer also answers a
     train question. Not a leak (values repeat across notices by design); it makes
-    memorisation measurable."""
+    memorisation measurable. ``notices`` limits the evaluated side, never the train side."""
+    keep = None if notices is None else set(notices)
     train: dict[str, set[str | None]] = defaultdict(set)
     for q in questions:
         if q.answerable and q.split == "train":
@@ -345,11 +355,26 @@ def answer_overlap(questions: Sequence[Question]) -> dict[str, dict[str, float |
             values = [
                 _canonical(q)
                 for q in questions
-                if q.type == qtype and q.split == split and q.answerable
+                if q.type == qtype
+                and q.split == split
+                and q.answerable
+                and (keep is None or q.notice_id in keep)
             ]
             hits = sum(v in train[qtype] for v in values)
             out[qtype][split] = round(hits / len(values), 4) if values else None
     return out
+
+
+def overlap_flags(
+    overlap: dict[str, dict[str, float | None]], threshold: float
+) -> dict[str, dict[str, float]]:
+    """Question types whose test or unseen-layout overlap with train exceeds ``threshold``."""
+    flagged: dict[str, dict[str, float]] = {}
+    for qtype, by_split in overlap.items():
+        high = {s: v for s in FLAG_SPLITS if (v := by_split.get(s)) is not None and v > threshold}
+        if high:
+            flagged[qtype] = high
+    return flagged
 
 
 def run_questions(
@@ -372,6 +397,11 @@ def run_questions(
     def reason(q: Question) -> str:
         return "answerable" if q.answerable else f"unanswerable:{q.unanswerable_reason}"
 
+    overlap = answer_overlap(questions)
+    used = {q.notice_id for q in questions}
+    versions = {nid: rules_version(src.notice) for nid, src in sources.items()}
+    current = [nid for nid, v in versions.items() if v == max(versions.values())]
+
     q_manifest = {
         "questions": cfg.questions.model_dump(mode="json")["version"],
         "count": len(questions),
@@ -380,7 +410,14 @@ def run_questions(
         "by_reason": dict(sorted(Counter(reason(q) for q in questions).items())),
         "by_image_variant": dict(sorted(Counter(q.image_variant for q in questions).items())),
         "dropped_partial_lists": len(dropped),
-        "answer_overlap_with_train": answer_overlap(questions),
+        "answer_overlap_with_train": overlap,
+        "answer_overlap_flag_above": cfg.questions.overlap_flag_above,
+        "answer_overlap_flagged": overlap_flags(overlap, cfg.questions.overlap_flag_above),
+        # The same, counting only test notices generated with the current household rules
+        # (the printset's version 1 notices keep the single old table).
+        "answer_overlap_with_train_current_rules": answer_overlap(
+            questions, notices=(n for n in current if n in used)
+        ),
     }
     d_manifest = {
         "split_version": cfg.split.version,
@@ -391,6 +428,9 @@ def run_questions(
         "model_splits": list(MODEL_SPLITS),
         "leakage": leakage,
         "questions": len(questions),
+        "notices_by_household_rules_version": dict(
+            sorted(Counter(versions[nid] for nid in used).items())
+        ),
     }
     (partial / QUESTIONS_MANIFEST).write_text(_dump(q_manifest), encoding="utf-8")
     (partial / DATASET_MANIFEST).write_text(_dump(d_manifest), encoding="utf-8")
