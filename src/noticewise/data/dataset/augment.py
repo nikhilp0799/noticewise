@@ -18,7 +18,7 @@ import hashlib
 import random
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Final
+from typing import Final, Literal
 
 import cv2
 import numpy as np
@@ -234,10 +234,41 @@ def augment_item(
     if clean.source != "clean" or clean.split != "train":
         raise ValueError(f"only clean train items are augmented, got {clean.item_id}")
     recipe_name, seed = variant_plan(clean.notice_id, clean.page, variant, settings)
+    return photographed_item(
+        clean,
+        source,
+        recipe_name,
+        seed,
+        settings,
+        images_dir,
+        root,
+        item_id=f"aug-{clean.notice_id}-p{clean.page}-v{variant}",
+        item_source="augmented",
+        final_images_dir=final_images_dir,
+    )
+
+
+def photographed_item(
+    clean: Item,
+    source: NoticeSource,
+    recipe_name: str,
+    seed: int,
+    settings: AugmentSettings,
+    images_dir: Path,
+    root: Path,
+    *,
+    item_id: str,
+    item_source: Literal["augmented", "simulated"],
+    final_images_dir: Path | None = None,
+) -> Item:
+    """A simulated photo of a clean item with one recipe and seed, boxes mapped exactly.
+
+    Train augmentation (``augmented``) and the Step 3 evaluation-only set (``simulated``)
+    both use it, so the two are made the same way.
+    """
     sampled = sample(settings.recipes[recipe_name], settings, seed)
     png = source.run_dir / source.notice.png_paths[clean.page]
     photo = take_photo(load_rgb(png), source.dpi, sampled, seed)
-    item_id = f"aug-{clean.notice_id}-p{clean.page}-v{variant}"
     written = images_dir / f"{item_id}.jpg"
     save_clean_jpeg(photo.image, written, settings.jpeg_quality)
     ref = image_ref(written, root)
@@ -251,7 +282,7 @@ def augment_item(
         clean.model_dump()
         | {
             "item_id": item_id,
-            "source": "augmented",
+            "source": item_source,
             "condition": recipe_name,
             "images": {"original": ref},
             "default_image": "original",

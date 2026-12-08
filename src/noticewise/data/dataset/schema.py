@@ -12,8 +12,11 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from noticewise.evals.answers import Kind
 
-Source = Literal["clean", "augmented", "real_photo"]
+# "simulated" items are evaluation-only photo simulations of val and test pages (Step 3,
+# data/eval/simulated); they never enter the 2C dataset and no model trains on them.
+Source = Literal["clean", "augmented", "real_photo", "simulated"]
 SplitName = Literal["train", "val", "test", "test_unseen_layout", "calibration"]
+EVAL_SPLITS: Final = ("val", "test", "test_unseen_layout")
 Rule = Literal["held_out_layout", "hash", "calibration_photo"]
 ImageVariant = Literal["original", "inpainted"]
 InFrame = Literal["full", "partial", "none"]
@@ -22,7 +25,9 @@ UnanswerableReason = Literal["other_page", "ssn_masked", "not_printed", "out_of_
 Point = tuple[float, float]
 Box = tuple[float, float, float, float]
 
-ITEM_ID_RE: Final = r"^(clean-s\d+-\d{6}-p\d+|aug-s\d+-\d{6}-p\d+-v\d+|photo-ph_[0-9a-f]{12})$"
+ITEM_ID_RE: Final = (
+    r"^(clean-s\d+-\d{6}-p\d+|aug-s\d+-\d{6}-p\d+-v\d+|sim-s\d+-\d{6}-p\d+|photo-ph_[0-9a-f]{12})$"
+)
 MIN_POLYGON_POINTS: Final = 4
 
 
@@ -93,8 +98,14 @@ class Item(_Frozen):
             raise ValueError("page is outside the notice")
         if self.source == "augmented" and (self.split != "train" or self.augmentation is None):
             raise ValueError("augmented items belong to train only and record their augmentation")
-        if self.source != "augmented" and self.augmentation is not None:
-            raise ValueError("only augmented items carry an augmentation")
+        if self.source == "simulated" and (
+            self.split not in EVAL_SPLITS or self.augmentation is None
+        ):
+            raise ValueError(
+                "simulated items belong to val and test only and record their simulation"
+            )
+        if self.source not in ("augmented", "simulated") and self.augmentation is not None:
+            raise ValueError("only augmented and simulated items carry an augmentation")
         if self.source == "real_photo":
             if self.photo_id is None or set(self.images) != {"original", "inpainted"}:
                 raise ValueError("real photos keep both the original and the inpainted image")
