@@ -39,6 +39,19 @@ vision = [
     "segno==1.6.6",
     "pytesseract==0.3.13",
 ]
+# Local models for document reading (Step 3). Apple silicon only: MLX runs on the Metal GPU.
+# Linux CI resolves these away and tests the pipelines with a fake extractor. Pinned exactly:
+# outputs are cached by model and runtime version.
+models = [
+    "mlx==0.32.5; sys_platform == 'darwin' and platform_machine == 'arm64'",
+    "mlx-lm==0.32.2; sys_platform == 'darwin' and platform_machine == 'arm64'",
+    "mlx-vlm==0.8.3; sys_platform == 'darwin' and platform_machine == 'arm64'",
+    "llguidance==1.9.1; sys_platform == 'darwin' and platform_machine == 'arm64'",
+]
+# Experiment tracking for the evaluation runs (Step 3), on every platform so CI tests it.
+tracking = [
+    "mlflow==3.18.0",
+]
 
 [project.scripts]
 noticewise = "noticewise.cli:app"
@@ -56,6 +69,12 @@ dev = [
 dvc = [
     "dvc==3.67.1",
 ]
+
+[tool.uv]
+# mlx-vlm requires opencv-python, which installs the same cv2 module as the pinned
+# opencv-python-headless (vision extra) and would silently replace it. The marker never
+# matches, so opencv-python is dropped and the pinned headless build serves both.
+override-dependencies = ["opencv-python; sys_platform == 'never'"]
 
 [build-system]
 requires = ["hatchling"]
@@ -123,6 +142,10 @@ filterwarnings = [
     "ignore:builtin type SwigPyPacked has no __module__ attribute:DeprecationWarning",
     "ignore:builtin type SwigPyObject has no __module__ attribute:DeprecationWarning",
     "ignore:builtin type swigvarlink has no __module__ attribute:DeprecationWarning",
+    # MLflow 3.18's SQLite tracking store uses an SQLAlchemy loader strategy that SQLAlchemy
+    # 2.1 deprecates. Raised as an error it breaks every tracked run, so only this exact
+    # message is ignored; every other warning is still an error.
+    "ignore:The ``noload`` loader strategy is deprecated:sqlalchemy.exc.SADeprecationWarning",
 ]
 
 [tool.coverage.run]

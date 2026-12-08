@@ -8,6 +8,10 @@ import pytest
 
 from noticewise.config import CONFIG_ENV_VAR
 
+# Session fixtures shared by several test packages. As plugins they are defined once, so a
+# session builds each of them once (a fixture imported into two conftests is built twice).
+pytest_plugins = ["tests.fixtures.data", "tests.fixtures.dataset", "tests.fixtures.evals"]
+
 REPO_ROOT = Path(__file__).resolve().parents[1]
 
 VALID_CONFIG_YAML = """\

@@ -1,0 +1,92 @@
+# Step 3: document vision evaluation. Plan: docs/plans/step3_document_vision.md.
+# Validated by noticewise.evals.config.EvalConfig: unknown keys are errors.
+#
+# Everything above the frozen marker at the end is hand-written and hashed. The block below
+# the marker is written only by `noticewise eval freeze`, after val selection; test runs
+# refuse to start unless it exists and was frozen from this exact file.
+
+version: 1
+
+paths:
+  dataset: data/dataset              # the 2C dataset (items and questions)
+  simulated: data/eval/simulated     # evaluation-only simulated photos (decision 4)
+  cache: data/eval/cache             # raw model outputs and OCR, by content key
+  runs: data/eval/runs               # predictions and metrics per run
+  results: docs/results              # report, test-run ledger, latency, error crops
+  tracking_uri: sqlite:///data/eval/mlflow.db
+
+max_tokens: 1200                     # a full page's JSON is about 400-650 tokens
+
+# MLX 4-bit conversions, pinned to the Hugging Face commit (checked 2026-12-07).
+models:
+  qwen3_4b_2507:
+    repo: mlx-community/Qwen3-4B-Instruct-2507-4bit
+    revision: 50d427756c6b1b2fe0c0a10f67fbda1fc8e82c1b
+    kind: text
+    licence: Apache-2.0
+  qwen3_vl_4b:
+    repo: mlx-community/Qwen3-VL-4B-Instruct-4bit
+    revision: 2fd8dacbdb8f1e54b8c005f081ec5bf79c56376b
+    kind: vision
+    pixels_per_token: 32
+    licence: Apache-2.0
+  qwen3_5_4b:
+    repo: mlx-community/Qwen3.5-4B-MLX-4bit
+    revision: 32f3e8ecf65426fc3306969496342d504bfa13f3
+    kind: vision
+    pixels_per_token: 32
+    licence: Apache-2.0
+    chat_template_kwargs: { enable_thinking: false }   # it thinks by default
+    # Checked on 3 val pages (2026-12-07): its boxes are round-number guesses on no
+    # consistent scale (case number [650, 70, 850, 90] against the truth [755, 79, 881, 92]
+    # on Qwen3-VL's 0-1000 scale), so it is scored on values only.
+    grounding: false
+  qwen3_vl_2b:
+    repo: mlx-community/Qwen3-VL-2B-Instruct-4bit
+    revision: 9c4f5209e57b31f4b9dfba735de3fb983739c9cc
+    kind: vision
+    pixels_per_token: 32
+    licence: Apache-2.0
+
+# Val selection (decision 6, change C2). Stages run in order; each tries one knob with the
+# earlier winners fixed. The first value of each stage is the base setting, and a tie that
+# survives every criterion goes to the earlier value (the simpler or cheaper one).
+ocr_llm:
+  base: { model: qwen3_4b_2507, prompt: plain, psm: 3, binarize: false, preprocess: true }
+  stages:
+    - { knob: psm, values: [3, 6] }
+    - { knob: binarize, values: [false, true] }
+    - { knob: prompt, values: [plain, layout] }
+
+vlm:
+  base: { model: qwen3_vl_4b, prompt: schema, image_tokens: 1280 }
+  stages:
+    - { knob: model, values: [qwen3_vl_4b, qwen3_5_4b] }
+    - { knob: prompt, values: [schema, guarded] }
+    - { knob: image_tokens, values: [1280, 400, 800, 2000] }
+  size_point: qwen3_vl_2b
+
+selection:
+  bootstrap_resamples: 1000
+  bootstrap_seed: 0
+  interval: 0.95
+  # Abstention policy (change C1): the smallest tau whose val selective risk on deadlines
+  # is at most the target; answers with confidence below tau become abstentions.
+  tau_grid: [0, 0.5, 0.7, 0.8, 0.9, 0.95, 0.99]
+  target_selective_risk: 0.02
+  confident_threshold: 0.8          # secondary "confidently wrong" metric only
+  sources: [clean, simulated]
+
+# Declared before any test run (decision 8); run once on test and unseen-layout.
+ablations:
+  ocr_llm: [no_preprocessing, photo_original, oracle_text]
+  vlm: [resolution_sweep, photo_original, size_point]
+
+simulated:
+  version: 1
+  salt: noticewise-eval-simulated-v1
+  splits: [val, test, test_unseen_layout]
+
+latency:                            # change C4: short dedicated runs from a cool start
+  pages: 12
+  cooldown_s: 600

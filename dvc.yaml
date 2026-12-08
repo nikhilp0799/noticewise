@@ -1,8 +1,10 @@
-# Step 2 data pipeline (plan: docs/plans/step2c_dataset.md). Local only: the remote lives in
-# .dvc/config.local. `dvc repro` rebuilds every stage whose inputs changed.
+# Step 2 data pipeline (plan: docs/plans/step2c_dataset.md) and Step 3 evaluation (plan:
+# docs/plans/step3_document_vision.md). Local only: the remote lives in .dvc/config.local.
+# `dvc repro` rebuilds every stage whose inputs changed.
 #
 # generate ─────────────────────────────┐
 # printset (frozen) ─► ingest ─► audit ─┴─► splits ─► augment ─► questions
+#   splits ─► eval_simulated ─► eval_val_{ocr_llm,vlm} ─► (freeze) ─► eval_test_{ocr_llm,vlm}
 #
 # The printset is frozen: it describes paper that is already printed and photographed.
 # Rebuilding it would change its id and cut every photo off from its ground truth.
@@ -121,3 +123,114 @@ stages:
           - questions
     outs:
       - data/dataset/questions
+
+  # ------------------------------------------------------------------ Step 3: evaluation
+  # Plan: docs/plans/step3_document_vision.md. The model-output cache (data/eval/cache) is
+  # shared by every eval stage, so it is a plain local folder, not a DVC output; reruns read
+  # it and never call a model twice. Real models need Apple silicon (the models extra).
+
+  eval_simulated:
+    cmd: uv run noticewise eval build-simulated
+    deps:
+      - data/dataset/splits
+      - src/noticewise/data/dataset/augment.py
+      - src/noticewise/data/dataset/questions.py
+      - src/noticewise/data/photos/simulate.py
+      - src/noticewise/evals/simulated.py
+    params:
+      - configs/eval.yaml:
+          - simulated
+      - configs/dataset.yaml:
+          - augment
+          - questions
+    outs:
+      - data/eval/simulated
+
+  eval_val_ocr_llm:
+    cmd: uv run --extra models --extra tracking noticewise eval run --pipeline ocr_llm --split val
+    deps:
+      - data/dataset/splits
+      - data/dataset/questions
+      - data/eval/simulated
+      - src/noticewise/vision
+      - src/noticewise/evals
+    params:
+      - configs/eval.yaml:
+          - models
+          - max_tokens
+          - ocr_llm
+          - selection
+    outs:
+      - data/eval/runs/val/ocr_llm
+    metrics:
+      - docs/results/step3_metrics/val_ocr_llm.json:
+          cache: false
+
+  eval_val_vlm:
+    cmd: uv run --extra models --extra tracking noticewise eval run --pipeline vlm --split val
+    deps:
+      - data/dataset/splits
+      - data/dataset/questions
+      - data/eval/simulated
+      - src/noticewise/vision
+      - src/noticewise/evals
+    params:
+      - configs/eval.yaml:
+          - models
+          - max_tokens
+          - vlm
+          - selection
+    outs:
+      - data/eval/runs/val/vlm
+    metrics:
+      - docs/results/step3_metrics/val_vlm.json:
+          cache: false
+
+  # Test stages run once with the frozen settings (decision 7) and are then frozen like the
+  # printset, so `dvc repro` never reruns the test sets silently. A deliberate rerun needs
+  # `noticewise eval run ... --rerun-reason`, which the ledger records.
+  eval_test_ocr_llm:
+    cmd:
+      - uv run --extra models --extra tracking noticewise eval run --pipeline ocr_llm --split test
+      - uv run --extra models --extra tracking noticewise eval run --pipeline ocr_llm --split unseen
+    deps:
+      - data/dataset/splits
+      - data/dataset/questions
+      - data/eval/simulated
+      - src/noticewise/vision
+      - src/noticewise/evals
+    params:
+      - configs/eval.yaml:
+          - frozen
+          - ablations
+    outs:
+      - data/eval/runs/test/ocr_llm
+      - data/eval/runs/test_unseen_layout/ocr_llm
+    metrics:
+      - docs/results/step3_metrics/test_ocr_llm.json:
+          cache: false
+      - docs/results/step3_metrics/test_unseen_layout_ocr_llm.json:
+          cache: false
+
+  eval_test_vlm:
+    cmd:
+      - uv run --extra models --extra tracking noticewise eval run --pipeline vlm --split test
+      - uv run --extra models --extra tracking noticewise eval run --pipeline vlm --split unseen
+    deps:
+      - data/dataset/splits
+      - data/dataset/questions
+      - data/eval/simulated
+      - src/noticewise/vision
+      - src/noticewise/evals
+    params:
+      - configs/eval.yaml:
+          - frozen
+          - ablations
+    outs:
+      - data/eval/runs/test/vlm
+      - data/eval/runs/test_unseen_layout/vlm
+    metrics:
+      - docs/results/step3_metrics/test_vlm.json:
+          cache: false
+      - docs/results/step3_metrics/test_unseen_layout_vlm.json:
+          cache: false

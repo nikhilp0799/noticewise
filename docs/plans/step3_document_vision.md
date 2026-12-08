@@ -1,6 +1,8 @@
 # Step 3 — Document vision (plan)
 
-- **Status:** plan, for review (2026-12-06). Nothing below is built yet.
+- **Status:** accepted 2026-12-07 with five changes, recorded under
+  [Changes on acceptance](#changes-on-acceptance-2026-12-07). Where they differ from the
+  decisions below, the changes win.
 - **Goal:** measure how well small *local* models read these notices. Two pipelines sit
   behind one interface and are scored by the 2C scorer (`noticewise.evals.answers`):
   - **A, `ocr_llm`:** OpenCV preprocessing, Tesseract OCR, then a small text model.
@@ -176,26 +178,105 @@ Each point is a departure from your brief or a choice that is yours, with my rec
       `pytesseract` and `weasyprint` today.
     - No `ignore_missing_imports`, no change to strictness.
 
+## Changes on acceptance (2026-12-07)
+
+The plan was accepted with these five changes. Each one replaces the text it names.
+
+**C1. The headline is wrong deadlines stated, and it does not depend on confidence.**
+(Replaces decision 3's "confidently wrong" as the headline.)
+- **Wrong deadlines stated** = deadline questions whose answer is stated (not an
+  abstention) and not correct, divided by all deadline questions on that slice. Outcomes
+  `wrong`, `unsupported` and `invalid` count; `correct`, `missed` and `abstained` do not.
+  The user hears every stated answer, so no confidence threshold enters this number.
+- **Deadline questions** are every question of kind `date` or `deadline`: response,
+  hearing-request, item and earliest-item deadlines.
+- **A response-deadline answer with the right date and the wrong received/postmarked type
+  is a wrong deadline stated** (outcome `wrong`); the report also splits it out.
+- **Confidence (fixed before any run):** the *minimum*, over the value's tokens, of the
+  probability of the generated token under the decoder's distribution at that step
+  (logits after the JSON-schema mask, softmax at temperature 1, so the forced structural
+  tokens are excluded because they are not value tokens). Value tokens are the tokens
+  whose text overlaps the characters of the value string in the raw output. An answer
+  built from several values takes the minimum over them (the earliest item deadline over
+  every extracted item date; a document list over every document). A field whose `state`
+  is not `read` has the confidence of its `state` token. Tesseract word confidence is
+  recorded for diagnosis only and never mixed in, so A and B are comparable.
+- **Abstention policy:** an answer whose confidence is below τ becomes "insufficient
+  evidence". τ is one value per pipeline, chosen on val *after* the other settings, from
+  the grid {0, 0.5, 0.7, 0.8, 0.9, 0.95, 0.99}: the smallest τ whose val selective risk on
+  deadlines (wrong deadlines stated ÷ deadlines stated) is at most 2 %. If no τ reaches
+  2 %, the τ with the lowest val selective risk, and the report says so.
+- **Reported for every pipeline:** wrong deadlines stated and deadline accuracy without
+  the policy (τ = 0) and with the frozen τ; the deadline risk–coverage curve; and a
+  calibration check (10 equal-width bins, reliability diagram and ECE over every stated
+  answer, correct = 1). "Confidently wrong" (a wrong or unsupported deadline with
+  confidence ≥ 0.8) stays as a secondary metric.
+
+**C2. Ties in val selection come from the bootstrap intervals.** (Amends decision 6.)
+- Each criterion is compared with 95 % percentile bootstrap intervals (1,000 resamples of
+  notices, fixed seed). The candidates whose interval overlaps the interval of the best
+  point estimate are tied on that criterion and go on to the next; the rest drop out.
+- **Criteria, in order:** (1) lowest wrong deadlines stated, (2) lowest dangerous-error
+  rate, (3) highest answerable accuracy, (4) lowest mean input tokens per page. The
+  fourth replaces median latency: per C4, latency from long runs is not trustworthy, and
+  input tokens drive the cost. Any tie left after (4) goes to the earlier candidate in
+  the declared order (the simpler or cheaper setting).
+- Selection uses τ = 0; τ is chosen afterwards (C1).
+
+**C3. An "oracle text" reference row.**
+- **What:** pipeline A's text model, prompts and settings, given the exact page text from
+  the PDF (PyMuPDF words, grouped into lines and placed like OCR lines) instead of
+  Tesseract's output. Boxes come from the PDF word boxes.
+- **Where it runs:** on clean pages only (val, test and unseen layout), where the PDF text
+  is exactly what the image shows. On a photo, part of the page may be out of frame, so
+  the PDF text would over-state what is visible.
+- **What it separates:** a pipeline A failure on a page whose clean render the oracle
+  answers correctly is a *reading* failure (OCR or preprocessing). A failure the oracle
+  shares, with the same wrong value, is a *field-choice* failure, independent of reading.
+  Both go into the error taxonomy (section 7). It is a reference row, never a candidate.
+
+**C4. Latency comes only from short dedicated runs from a cool start.**
+- This is a fanless MacBook Air: it throttles during long runs.
+- `noticewise eval latency --pipeline P` waits a cool-down (default 10 minutes, with no
+  model loaded), records the conditions (time, power source, Low Power Mode, the
+  `pmset -g therm` thermal warning level before and after), loads the model, runs one
+  untimed warm-up page, then times 12 fixed val pages with the cache bypassed.
+- Its results go to `docs/results/step3_latency.json`, and only those are reported.
+  Latency recorded in the long runs stays in the cache for diagnosis but appears in no
+  table. Peak memory and image tokens do not depend on temperature and are reported from
+  the long runs.
+
+**C5. Simulated results are labelled and never pooled.**
+- Every table row from the simulated-condition set carries the source label
+  `simulated photo (synthetic)`, and its tables carry a note saying so.
+- No table, headline or interval pools simulated photos with real photos, and the
+  headline is reported per source (clean, real photo, simulated photo) instead of over
+  all images.
+
 ## 1. Common interface (`noticewise.vision.schema`)
 
 ```python
-class FieldReading(BaseModel):          # frozen, extra="forbid"
+class FieldReading(BaseModel):  # frozen, extra="forbid"
     state: Literal["read", "unreadable", "absent"]
-    value: str | None                   # as printed; None unless state == "read"
-    box: tuple[float, float, float, float] | None   # original-image pixels, x0 y0 x1 y1
-    confidence: float | None            # 0-1, from token probabilities (decision 3)
-    readable: bool                      # derived: state != "unreadable"
+    value: str | None  # as printed; None unless state == "read"
+    box: tuple[float, float, float, float] | None  # original-image pixels, x0 y0 x1 y1
+    confidence: float | None  # 0-1, from token probabilities (decision 3)
+    readable: bool  # derived: state != "unreadable"
+
 
 class Extraction(BaseModel):
     item_id: str
     pipeline: Literal["ocr_llm", "vlm"]
-    fields: dict[FieldName, FieldReading]          # every field, always present
-    documents: tuple[DocumentReading, ...]         # requested documents, each with its
-                                                   # text, optional due date and box
+    fields: dict[FieldName, FieldReading]  # every field, always present
+    documents: tuple[DocumentReading, ...]  # requested documents, each with its
+    # text, optional due date and box
     deadline_type: Literal["received_by", "postmarked_by"] | None
-    raw_output: str; cache_key: str; latency_s: float; peak_memory_mb: float
-    image_tokens: int | None            # B only
-    schema_valid: bool                  # False if the output could not be parsed
+    raw_output: str
+    cache_key: str
+    latency_s: float
+    peak_memory_mb: float
+    image_tokens: int | None  # B only
+    schema_valid: bool  # False if the output could not be parsed
 ```
 
 - **Fields:** the response deadline, the hearing-request deadline, monthly income on file,
@@ -316,13 +397,13 @@ class Extraction(BaseModel):
   - accuracy (credit), dangerous-error rate, abstention rate, missed rate and
     unsupported rate;
   - box IoU as defined above;
-  - median and p90 latency per page, peak memory, and image tokens (B);
+  - peak memory and image tokens (B); latency only from the dedicated runs (C4);
   - 95 % bootstrap intervals by notice.
-- **Headline:**
-  - deadline accuracy, over the response-deadline, hearing-request and item-deadline
-    questions;
-  - confidently-wrong deadline rate;
-  - risk–coverage curve for deadlines.
+- **Headline (C1), per source and never pooled (C5):**
+  - wrong deadlines stated, without the abstention policy and with the frozen τ;
+  - deadline accuracy over every deadline question;
+  - the deadline risk–coverage curve and the calibration check (reliability, ECE);
+  - secondary: confidently wrong (≥ 0.8).
 - **Real-photo cells are flagged provisional.** There are 2 in-distribution and 5
   unseen-layout test photos, all in one condition. A rate over 7 images says little, and
   the report says so next to every such number.
@@ -342,7 +423,10 @@ class Extraction(BaseModel):
 - **Causes** are suggested by rules, then I review each one by hand and mark the ones I
   changed:
   - **OCR misread (A):** Tesseract's words at the evidence box differ from the truth, and
-    the model copied them.
+    the model copied them; or the oracle-text row answers the same question correctly on
+    the clean render of the same page (C3).
+  - **Field choice, independent of reading (A):** the oracle-text row gives the same wrong
+    value on the clean render of the same page (C3).
   - **Visual misread (B):** a near miss, with character error ≤ 0.3 against the truth.
   - **Wrong field chosen:** the prediction equals one of the question's distractors.
   - **Cross-page answer:** an `other_page` question was answered anyway; I check whether
@@ -434,9 +518,12 @@ src/noticewise/evals/report.py           markdown tables between markers
 src/noticewise/evals/tracking.py         MLflow wrapper
 src/noticewise/evals/freeze.py           frozen config and the test-run ledger
 src/noticewise/evals/simulated.py        the simulated-condition set
+src/noticewise/evals/latency.py          dedicated cool-start latency runs (C4)
+src/noticewise/vision/oracle.py          PDF page text as OCR-shaped lines (C3)
 typings/mlx/, typings/mlx_lm/, typings/mlx_vlm/   minimal stubs
 tests/vision/, tests/evals/              the tests below
-docs/results/step3_document_vision.md, docs/results/step3_test_runs.jsonl
+docs/results/step3_document_vision.md, docs/results/step3_test_runs.jsonl,
+docs/results/step3_latency.json
 docs/results/step3_assets/               error crops
 ```
 
@@ -492,8 +579,9 @@ docs/results/step3_assets/               error crops
 
 - [ ] Both pipelines run through `noticewise eval run` with the frozen config, and every
       raw output is cached.
-- [ ] The test and unseen-layout tables are in the report, with deadline accuracy and the
-      confidently-wrong deadline rate as headline numbers and the per-condition rows.
+- [ ] The test and unseen-layout tables are in the report, with wrong deadlines stated
+      and deadline accuracy as headline numbers per source, the per-condition rows, the
+      risk–coverage curves and the calibration check.
 - [ ] `unreadable` is a real state that both pipelines emit and the scorer counts as
       missed.
 - [ ] The resolution curve, the ablations, and 20 categorised failures per pipeline with
@@ -515,3 +603,44 @@ docs/results/step3_assets/               error crops
   is evaluated for values only, and the report says so.
 - **The val set is small.** The bootstrap intervals will be wide, and the report will
   show them rather than claim small differences.
+
+## Implementation notes (2026-12-07)
+
+Decisions made while building, each with its reason. None changes a decision above
+except where it says so.
+
+- **The field state is carried in the value.** The model writes `NOT_ON_PAGE` or
+  `ILLEGIBLE` as the value instead of a separate `state` key. In the first trial both
+  Qwen3-4B and Qwen3-VL-4B wrote `"state": "absent"` *before* the value and then copied
+  the right value anyway, so a state key decided before reading was meaningless.
+  `FieldReading.state` is derived from the value, and confidence for an abstention is the
+  probability of the sentinel's tokens (C1 unchanged).
+- **Qwen3.5-4B is scored on values only.** Its boxes, checked on 3 val pages as the
+  Risks section asked, are round-number guesses on no consistent scale (case number
+  `[650, 70, 850, 90]` where the truth is `[755, 79, 881, 92]` on Qwen3-VL's 0-1000 scale;
+  Qwen3-VL-4B gave `[755, 80, 884, 92]`). `grounding: false` in configs/eval.yaml drops its
+  boxes. It still competes on the value-based selection criteria.
+- **Earliest item deadline** is answered from the earliest of the extracted item due
+  dates *and* the response deadline: on every notice with item deadlines the first one
+  is the response deadline (33 of 33 in s1-n200), which is why 2C counts that line as
+  evidence.
+- **An item's due date counts only when visible.** The fake model and the test oracle
+  report a due date only when its line is fully in the image.
+- **The model-output cache is not a DVC output.** Every eval stage shares it, and DVC
+  outputs cannot overlap. It stays a local folder; DVC tracks the run folders, now one per
+  split and pipeline (`data/eval/runs/<split>/<pipeline>/<run>`). The OCR cache key
+  includes a hash of the preprocessing and OCR code, so changing either recomputes OCR.
+- **The resolution sweep runs on the in-distribution test split only** (about 2.5 h
+  instead of 5); the unseen-layout split gets the main run and the other ablations.
+- **CLI:** `--variant NAME` became `--main-only` (skip the ablations on a test run) and
+  `--limit N` is accepted on val only. `noticewise eval latency` implements C4.
+- **Real-photo page detection is weak.** On the 20 non-test real photos it finds 7 pages,
+  50-380 px off in 3024 x 4032 images; on simulated val photos with the page in frame it
+  finds every page within about 3 px. A light wooden table merges with the paper in the
+  brightness view. When no page is found, OCR runs on the whole photo. Measured, not
+  tuned further; the report gives the page-found rate and corner error per source.
+- **MLflow warning:** pytest turns warnings into errors, and MLflow 3.18's SQLite store
+  triggers one SQLAlchemy 2.1 deprecation warning; that exact message is ignored in
+  pyproject.toml, as the PyMuPDF SWIG messages already are.
+- **Test fixtures:** the data and dataset session fixtures moved to `tests/fixtures/`
+  plugins, so tests/evals and tests/vision share one dataset build per session.
