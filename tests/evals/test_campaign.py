@@ -70,7 +70,7 @@ def campaign(eval_ws: EvalWorkspace, tmp_path_factory: pytest.TempPathFactory) -
     selections = {p: run_val(cfg, p, REPO_ROOT, pool, tracker) for p in ("ocr_llm", "vlm")}
     for p, sel in selections.items():
         val_metrics_file(cfg, p, sel)  # type: ignore[arg-type]
-    freeze(file, frozen_winners(cfg, ("ocr_llm", "vlm")))
+    freeze(file, frozen_winners(cfg, ("ocr_llm", "vlm")), root=REPO_ROOT)
     cfg = load_eval_config(file, root=REPO_ROOT)
     summaries = {
         "vlm/test": run_test(cfg, "vlm", "test", REPO_ROOT, pool, tracker),

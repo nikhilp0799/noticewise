@@ -167,6 +167,9 @@ class FrozenPipeline(_Frozen):
 
 class FrozenBlock(_Frozen):
     config_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+    # The scoring code (answer normalisation, answer mapping, metrics) when frozen: a test
+    # run is refused if it changed, as for the config.
+    scorer_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
     frozen_at: str
     ocr_llm: FrozenPipeline | None = None
     vlm: FrozenPipeline | None = None

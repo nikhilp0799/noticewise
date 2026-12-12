@@ -640,17 +640,18 @@ def block_ledger(cfg: EvalConfig) -> str:
         [
             e["time"],
             e["event"],
-            e["pipeline"],
+            e.get("pipeline") or "-",
             e["split"],
-            e["settings_sha256"][:12],
+            str(e.get("settings_sha256", ""))[:12],
             str(e.get("code_sha256", ""))[:12],
-            e.get("rerun_reason") or "",
+            e.get("rerun_reason") or e.get("note") or "",
         ]
         for e in entries
     ]
     return (
         table(
-            ["time (UTC)", "event", "pipeline", "split", "settings", "code", "rerun reason"], rows
+            ["time (UTC)", "event", "pipeline", "split", "settings", "code", "reason or note"],
+            rows,
         )
         + "\n"
     )

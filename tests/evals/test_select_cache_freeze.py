@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import copy
 import json
+import shutil
 from pathlib import Path
 from typing import Any
 
@@ -20,12 +21,15 @@ from noticewise.evals.config import (
     split_config_text,
 )
 from noticewise.evals.freeze import (
+    SCORER_FILES,
     FreezeError,
     code_sha256,
     finish_test_run,
     freeze,
     read_ledger,
+    record_contact,
     require_frozen,
+    scorer_sha256,
     start_test_run,
 )
 from noticewise.evals.metrics import ItemRow, Row
@@ -169,19 +173,35 @@ def test_freeze_writes_once_and_test_runs_need_it(eval_ws: EvalWorkspace, tmp_pa
     file = write_config(tmp_path / "eval.yaml", eval_ws.raw)
     unfrozen = load_eval_config(file, root=REPO_ROOT)
     with pytest.raises(FreezeError, match="need frozen settings"):
-        require_frozen(unfrozen)
-    block = freeze(file, {"vlm": WINNER}, frozen_at="2026-12-07T00:00:00+00:00")
+        require_frozen(unfrozen, REPO_ROOT)
+    block = freeze(file, {"vlm": WINNER}, root=REPO_ROOT, frozen_at="2026-12-07T00:00:00+00:00")
+    assert block.scorer_sha256 == scorer_sha256(REPO_ROOT)
     text = file.read_text(encoding="utf-8")
     assert FROZEN_MARKER in text
     assert split_config_text(text)[1]
     frozen = load_eval_config(file, root=REPO_ROOT)
-    assert require_frozen(frozen) == block
+    assert require_frozen(frozen, REPO_ROOT) == block
     assert frozen.config_sha256 == unfrozen.config_sha256 == config_sha256(text)
     with pytest.raises(FreezeError, match="already frozen"):
-        freeze(file, {"vlm": WINNER})
+        freeze(file, {"vlm": WINNER}, root=REPO_ROOT)
     file.write_text(text.replace("max_tokens: 1200", "max_tokens: 1300"), encoding="utf-8")
     with pytest.raises(FreezeError, match="changed after it was frozen"):
-        require_frozen(load_eval_config(file, root=REPO_ROOT))
+        require_frozen(load_eval_config(file, root=REPO_ROOT), REPO_ROOT)
+
+
+def test_test_runs_refuse_a_changed_scorer(eval_ws: EvalWorkspace, tmp_path: Path) -> None:
+    root = tmp_path / "repo"
+    for name in SCORER_FILES:
+        (root / name).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy(REPO_ROOT / name, root / name)
+    file = write_config(tmp_path / "eval.yaml", eval_ws.raw)
+    freeze(file, {"vlm": WINNER}, root=root)
+    cfg = load_eval_config(file, root=REPO_ROOT)
+    assert require_frozen(cfg, root).scorer_sha256 == scorer_sha256(REPO_ROOT)
+    metrics = root / "src/noticewise/evals/metrics.py"
+    metrics.write_text(metrics.read_text(encoding="utf-8") + "\n# changed\n", encoding="utf-8")
+    with pytest.raises(FreezeError, match="scoring code changed after freezing"):
+        require_frozen(cfg, root)
 
 
 def test_ledger_refuses_a_second_run_without_a_reason(
@@ -210,3 +230,13 @@ def test_ledger_refuses_a_second_run_without_a_reason(
     assert read_ledger(tmp_path / "none.jsonl") == []
     assert len(code_sha256(REPO_ROOT)) == 64
     assert json.loads(ledger.read_text(encoding="utf-8").splitlines()[0])["code_sha256"]
+    contact = record_contact(
+        ledger,
+        items=[{"item_id": "photo-ph_0", "split": "test"}],
+        note="looked at",
+        time="2026-12-07T00:00:00+00:00",
+    )
+    assert contact["split"] == "test"
+    with pytest.raises(FreezeError, match="needs --rerun-reason"):  # contact lines are skipped
+        start_test_run(ledger, rerun_reason=None, **kw)
+    assert read_ledger(ledger)[-1]["event"] == "test_data_contact"

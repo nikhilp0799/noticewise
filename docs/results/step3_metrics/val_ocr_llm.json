@@ -1,0 +1,22 @@
+{
+  "clean": {
+    "accuracy": 0.9261,
+    "deadline_accuracy": 0.8485,
+    "label": "clean",
+    "wrong_deadlines_stated": 0.1532
+  },
+  "real_photo": {
+    "accuracy": 1.0,
+    "deadline_accuracy": 1.0,
+    "label": "real photo",
+    "wrong_deadlines_stated": 0.0
+  },
+  "simulated": {
+    "accuracy": 0.8286,
+    "deadline_accuracy": 0.7077,
+    "label": "simulated photo (synthetic)",
+    "wrong_deadlines_stated": 0.1694
+  },
+  "tau": 0.9,
+  "winner": "ocr_llm-qwen3_4b_2507-plain-psm3-bin0-pre"
+}

@@ -90,3 +90,30 @@ simulated:
 latency:                            # change C4: short dedicated runs from a cool start
   pages: 12
   cooldown_s: 600
+
+# --- frozen: written by noticewise eval freeze; do not edit by hand ---
+frozen:
+  config_sha256: 98178c5161fa82ea2f9cd9b9cfb84315b80c12a4bcb0f5d02ed52ff6e1417e26
+  frozen_at: '2026-12-11T20:13:40+00:00'
+  ocr_llm:
+    settings:
+      binarize: false
+      model: qwen3_4b_2507
+      pipeline: ocr_llm
+      preprocess: true
+      prompt: plain
+      psm: 3
+      text_source: ocr
+    tau: 0.9
+    tau_note: no tau reached the target 0.02; lowest val deadline selective risk 0.2385
+      at tau 0.9
+  scorer_sha256: 1129a1959bddabc32728a56d0dc0f35b1b4b25ab63a395cf7e8e464824d3fbf3
+  vlm:
+    settings:
+      image_tokens: 800
+      model: qwen3_vl_4b
+      pipeline: vlm
+      prompt: guarded
+    tau: 0.8
+    tau_note: no tau reached the target 0.02; lowest val deadline selective risk 0.1151
+      at tau 0.8

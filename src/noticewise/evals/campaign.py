@@ -233,7 +233,7 @@ def run_test(
     progress: Progress | None = None,
     only_main: bool = False,
 ) -> dict[str, Any]:
-    frozen_block = require_frozen(cfg)
+    frozen_block = require_frozen(cfg, root)
     frozen = getattr(frozen_block, pipeline)
     if frozen is None:
         raise EvalError(f"no frozen settings for {pipeline}")

@@ -149,7 +149,9 @@ def freeze_cmd(config: ConfigOpt = None) -> None:
 
     try:
         cfg, root = _load(config)
-        block = freeze(config_path(root, config), frozen_winners(cfg, ("ocr_llm", "vlm")))
+        block = freeze(
+            config_path(root, config), frozen_winners(cfg, ("ocr_llm", "vlm")), root=root
+        )
     except (ConfigError, EvalError, FreezeError) as exc:
         raise _fail(exc) from exc
     typer.echo(f"frozen at {block.frozen_at}; config {block.config_sha256[:12]}")
