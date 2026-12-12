@@ -644,3 +644,16 @@ except where it says so.
   pyproject.toml, as the PyMuPDF SWIG messages already are.
 - **Test fixtures:** the data and dataset session fixtures moved to `tests/fixtures/`
   plugins, so tests/evals and tests/vision share one dataset build per session.
+- **Test-data contact (recorded 2026-12-11).** On 2026-12-07, while debugging page
+  detection and before any test run, two real test-split photos were processed by
+  mistake: `ph_535a7f256425` (test) and `ph_37763f9fe771` (test_unseen_layout). The
+  experiment printed only each photo's polygon vertex count and hull area fraction; no
+  model ran, nothing was scored and nothing was used for tuning. Detection was then
+  tuned only on train, calibration and val photos. The same entry is in the test-run
+  ledger (`docs/results/step3_test_runs.jsonl`, event `test_data_contact`).
+- **The scorer is frozen too.** The freeze record holds a hash of the scoring code
+  (`evals/answers.py`, `evals/answering.py`, `evals/metrics.py`), and a test run is
+  refused if it changed since freezing, as for the config.
+- **Test runs wait for the full photo shoot.** After val selection and the freeze, the
+  test and unseen-layout campaign runs only once the shoot's photos are ingested (DVC
+  repro done), so the single test run includes the real test photos.

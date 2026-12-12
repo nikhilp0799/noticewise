@@ -1,0 +1,22 @@
+{
+  "clean": {
+    "accuracy": 0.9379,
+    "deadline_accuracy": 0.9697,
+    "label": "clean",
+    "wrong_deadlines_stated": 0.121
+  },
+  "real_photo": {
+    "accuracy": 1.0,
+    "deadline_accuracy": 1.0,
+    "label": "real photo",
+    "wrong_deadlines_stated": 0.0
+  },
+  "simulated": {
+    "accuracy": 0.8421,
+    "deadline_accuracy": 0.9692,
+    "label": "simulated photo (synthetic)",
+    "wrong_deadlines_stated": 0.1371
+  },
+  "tau": 0.8,
+  "winner": "vlm-qwen3_vl_4b-guarded-t800"
+}

@@ -2,8 +2,10 @@
 
 - ``freeze`` writes the val winners and their tau below the frozen marker of
   ``configs/eval.yaml``, with the hash of the hand-written part above it.
-- ``require_frozen`` refuses a test run unless that block exists and the hand-written part
-  is unchanged since.
+- ``require_frozen`` refuses a test run unless that block exists and both the hand-written
+  part and the scoring code (``SCORER_FILES``) are unchanged since.
+- ``record_contact`` writes a ``test_data_contact`` line: test data that was looked at
+  outside a test run, so the record of what touched the test sets is complete.
 - The ledger (``docs/results/step3_test_runs.jsonl``, kept in git) gets a line when a test
   run starts and when it finishes. Starting a (pipeline, split) that already finished needs
   a written reason; resuming an interrupted run with the same settings does not.
@@ -33,6 +35,12 @@ from noticewise.vision.pipeline import canonical_sha256
 
 LEDGER_FILE: Final = "step3_test_runs.jsonl"
 CODE_DIRS: Final = ("src/noticewise/vision", "src/noticewise/evals")
+SCORER_FILES: Final = (
+    "src/noticewise/evals/answers.py",
+    "src/noticewise/evals/answering.py",
+    "src/noticewise/evals/metrics.py",
+)
+RUN_EVENTS: Final = frozenset({"started", "finished"})
 
 
 class FreezeError(Exception):
@@ -49,12 +57,26 @@ def code_sha256(root: Path) -> str:
     return digest.hexdigest()
 
 
+def scorer_sha256(root: Path) -> str:
+    """Hash of the scoring code: answer normalisation, the answer mapping and the metrics."""
+    digest = hashlib.sha256()
+    for name in SCORER_FILES:
+        digest.update(name.encode())
+        digest.update(b"\0")
+        digest.update((root / name).read_bytes())
+    return digest.hexdigest()
+
+
 def now() -> str:
     return dt.datetime.now(dt.UTC).replace(microsecond=0).isoformat()
 
 
 def freeze(
-    config_file: Path, winners: dict[str, FrozenPipeline], *, frozen_at: str | None = None
+    config_file: Path,
+    winners: dict[str, FrozenPipeline],
+    *,
+    root: Path,
+    frozen_at: str | None = None,
 ) -> FrozenBlock:
     """Write the frozen block; refuses to replace an existing one."""
     text = config_file.read_text(encoding="utf-8")
@@ -66,6 +88,7 @@ def freeze(
         )
     block = FrozenBlock(
         config_sha256=config_sha256(text),
+        scorer_sha256=scorer_sha256(root),
         frozen_at=frozen_at or now(),
         ocr_llm=winners.get("ocr_llm"),
         vlm=winners.get("vlm"),
@@ -77,7 +100,7 @@ def freeze(
     return block
 
 
-def require_frozen(cfg: EvalConfig) -> FrozenBlock:
+def require_frozen(cfg: EvalConfig, root: Path) -> FrozenBlock:
     if cfg.frozen is None:
         raise FreezeError(
             "test runs need frozen settings: run val selection, then noticewise eval freeze"
@@ -87,6 +110,13 @@ def require_frozen(cfg: EvalConfig) -> FrozenBlock:
             "configs/eval.yaml changed after it was frozen (hash "
             f"{cfg.config_sha256[:12]} != frozen {cfg.frozen.config_sha256[:12]}); test runs "
             "use exactly the frozen configuration"
+        )
+    current = scorer_sha256(root)
+    if cfg.frozen.scorer_sha256 != current:
+        raise FreezeError(
+            f"the scoring code changed after freezing (hash {current[:12]} != frozen "
+            f"{cfg.frozen.scorer_sha256[:12]}; files: {', '.join(SCORER_FILES)}); test runs "
+            "use exactly the frozen scorer"
         )
     return cfg.frozen
 
@@ -115,7 +145,11 @@ def start_test_run(
     rerun_reason: str | None,
 ) -> dict[str, Any]:
     """Record the start of a test run, or refuse it."""
-    entries = [e for e in read_ledger(ledger) if (e["pipeline"], e["split"]) == (pipeline, split)]
+    entries = [
+        e
+        for e in read_ledger(ledger)
+        if e["event"] in RUN_EVENTS and (e["pipeline"], e["split"]) == (pipeline, split)
+    ]
     settings_sha = canonical_sha256(settings)
     finished = [e for e in entries if e["event"] == "finished"]
     last = entries[-1] if entries else None
@@ -138,6 +172,23 @@ def start_test_run(
         "models": models,
         "resumed": resuming and not finished,
         "rerun_reason": rerun_reason,
+    }
+    _append(ledger, entry)
+    return entry
+
+
+def record_contact(
+    ledger: Path, *, items: list[dict[str, str]], note: str, time: str | None = None
+) -> dict[str, Any]:
+    """Record test data that was processed outside a test run (``items``: one
+    ``{"item_id", "split"}`` per image)."""
+    entry = {
+        "event": "test_data_contact",
+        "time": time or now(),
+        "pipeline": None,
+        "split": ",".join(sorted({i["split"] for i in items})),
+        "items": items,
+        "note": note,
     }
     _append(ledger, entry)
     return entry
