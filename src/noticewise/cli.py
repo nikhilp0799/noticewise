@@ -17,6 +17,7 @@ from noticewise.config import CONFIG_ENV_VAR, ConfigError, find_project_root, lo
 from noticewise.data.config import load_data_config
 from noticewise.doctor import run_checks
 from noticewise.eval_cli import eval_app
+from noticewise.speech_cli import speech_app
 
 app = typer.Typer(
     name="noticewise",
@@ -29,6 +30,7 @@ app.add_typer(config_app, name="config")
 data_app = typer.Typer(help="Build datasets (Step 2).", no_args_is_help=True)
 app.add_typer(data_app, name="data")
 app.add_typer(eval_app, name="eval")
+app.add_typer(speech_app, name="speech")
 
 DATA_EXTRA_HINT = "install the data extra with: uv sync --extra data"
 

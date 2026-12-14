@@ -1,0 +1,349 @@
+"""``docs/results/step4_speech.md``: generated tables between GENERATED markers.
+
+Prose is written by hand; ``noticewise speech report`` rewrites only the blocks. Synthetic
+speech, recorded people and public read speech are always separate rows, never pooled
+(Step 3 rule C5), and FLEURS rows say their speaker overlap is unknown.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+from collections.abc import Mapping
+from pathlib import Path
+from typing import Any, Final
+
+from noticewise.evals.freeze import read_ledger
+from noticewise.evals.report import BLOCK_RE, num, pct, pct_ci, table, wrap
+from noticewise.speech.config import SpeechConfig
+from noticewise.speech.evals.campaign import METRICS_DIR, SELECTION_FILE
+from noticewise.speech.evals.freeze import LEDGER_FILE
+from noticewise.speech.evals.latency import LATENCY_FILE
+
+REPORT_FILE: Final = "step4_speech.md"
+SOURCE_LABELS: Final = {
+    "synthetic": "synthetic voices",
+    "human": "recorded people",
+    "public": "public read speech (MLS)",
+    "fleurs": "FLEURS (speaker overlap unknown)",
+}
+BLOCKS: Final = (
+    "setup",
+    "end_to_end",
+    "selection",
+    "headline",
+    "entities",
+    "roundtrip",
+    "latency",
+    "ablations",
+    "curves",
+    "ledger",
+)
+# Checked on the Hugging Face API, 2026-12-13 (plan section 3).
+E2E_CANDIDATES: Final = (
+    (
+        "Qwen2.5-Omni-7B",
+        "Apache-2.0",
+        "22 GB bf16; no MLX port with the speech head",
+        "en, zh",
+        "does not fit; no Spanish speech",
+    ),
+    (
+        "Qwen2.5-Omni-3B",
+        "Qwen Research (non-commercial)",
+        "MLX text-out only",
+        "-",
+        "licence; no speech out in MLX",
+    ),
+    ("Qwen3-Omni-30B-A3B", "Apache-2.0", "21.8 GB at 4-bit", "multi", "does not fit 16 GB"),
+    ("Nemotron-3-Nano-Omni-30B-A3B", "other", "20.7 GB at 4-bit", "-", "does not fit"),
+    (
+        "NemotronLabs-VoiceChat-11B",
+        "OpenMDW-1.1",
+        "9.2 GB at 4-bit",
+        "en",
+        "over budget, English only",
+    ),
+    ("Ming-3.0-audio-tiny", "MIT", "8.75 GB at 4-bit", "en, zh", "over budget, no Spanish"),
+    ("MiMo-Audio-7B", "MIT", "16 GB bf16, no MLX 4-bit", "en, zh", "does not fit, no Spanish"),
+    ("Kimi-Audio-7B", "MIT", "22.6 GB (MLX)", "en, zh", "does not fit"),
+    ("Gemma 3n E2B / E4B", "Gemma terms", "10.9 / 15.7 GB", "text only", "no speech out"),
+    ("Moshi (moshiko q4)", "CC-BY-4.0", "5.2 GB", "en", "takes no text context"),
+    (
+        "LFM2.5-Audio-1.5B",
+        "LFM Open License 1.0",
+        "1.8 GB at 4-bit",
+        "en",
+        "not permissive (free under $10M revenue), English only",
+    ),
+)
+
+
+def _json(path: Path) -> Any:
+    return json.loads(path.read_text(encoding="utf-8")) if path.is_file() else None
+
+
+def block_setup(cfg: SpeechConfig) -> str:
+    rows = []
+    for key, m in cfg.models.items():
+        status = "used" if m.enabled else f"excluded: {m.disabled_reason}"
+        rows.append(
+            [
+                key,
+                m.role,
+                f"`{m.repo}@{m.revision[:7]}`",
+                m.licence,
+                num(m.size_gb, 2),
+                ", ".join(m.languages),
+                status,
+            ]
+        )
+    return f"Languages: {', '.join(cfg.languages)}.\n\n" + table(
+        ["Key", "Role", "Weights", "Licence", "GB", "Languages", "Status"], rows
+    )
+
+
+def block_end_to_end() -> str:
+    return (
+        "No small speech-in, speech-out model fits 16 GB with a permissive licence and "
+        "Spanish speech output (checked 2026-12-13). The comparison design is therefore "
+        "Voxtral-Mini-3B (audio in, text out) followed by the cascade's TTS.\n\n"
+        + table(
+            ["Model", "Licence", "Size", "Speech out", "Verdict"], [list(r) for r in E2E_CANDIDATES]
+        )
+    )
+
+
+def block_selection(cfg: SpeechConfig) -> str:
+    sel = _json(cfg.paths.runs / "val" / SELECTION_FILE)
+    if sel is None:
+        return "Not run yet."
+    parts = []
+    for stage in sel["stages"]:
+        rows = [
+            [
+                name,
+                pct_ci(t.get("wrong_entities_passed")),
+                pct_ci(t.get("entity_accuracy")),
+                pct_ci(t.get("wer")),
+                num(t.get("first_audio_median_s", {}).get("value"), 2),
+            ]
+            for name, t in stage["table"].items()
+        ]
+        parts.append(
+            f"**{stage['knob']}** (winner: {stage['winner']})\n\n"
+            + table(
+                ["Candidate", "Wrong entities passed", "Entity accuracy", "WER", "First audio (s)"],
+                rows,
+            )
+        )
+    parts.append(f"Tau: {sel['tau']} ({sel['tau_note']}).")
+    return "\n\n".join(parts)
+
+
+def _metric_rows(by: Mapping[str, Any], names: tuple[str, ...]) -> list[list[str]]:
+    out = []
+    for key, m in by.items():
+        label = "/".join(SOURCE_LABELS.get(p, p) for p in key.split("/"))
+        n = max((m[k].get("n") or 0) for k in names)
+        out.append([label, *(pct_ci(m.get(k)) for k in names), num(n)])
+    return out
+
+
+def block_headline(cfg: SpeechConfig) -> str:
+    cascade = _json(cfg.paths.runs / "test" / "cascade" / "metrics.json")
+    e2e = _json(cfg.paths.runs / "test" / "e2e" / "metrics.json")
+    if cascade is None:
+        return "Not run yet."
+    names = (
+        "wrong_values_spoken",
+        "answer_accuracy",
+        "wrong_entities_passed",
+        "entity_accuracy",
+        "wer",
+    )
+    parts = [
+        "**Cascade** (language / noise / source)\n\n"
+        + table(
+            [
+                "Group",
+                "Wrong values spoken",
+                "Answer accuracy",
+                "Wrong entities passed",
+                "Entity accuracy",
+                "WER",
+                "n",
+            ],
+            _metric_rows(cascade["by_language_snr_source"], names),
+        )
+    ]
+    if e2e is not None:
+        names_e2e = ("wrong_values_spoken", "answer_accuracy")
+        parts.append(
+            "**End to end** (Voxtral-Mini-3B + TTS)\n\n"
+            + table(
+                ["Group", "Wrong values spoken", "Answer accuracy", "n"],
+                _metric_rows(e2e["by_language_snr_source"], names_e2e),
+            )
+        )
+    return "\n\n".join(parts)
+
+
+def block_entities(cfg: SpeechConfig) -> str:
+    cascade = _json(cfg.paths.runs / "test" / "cascade" / "metrics.json")
+    if cascade is None:
+        return "Not run yet."
+    names = ("entity_accuracy", "wrong_entities_passed")
+    return (
+        "**By kind**\n\n"
+        + table(
+            ["Language / kind / source", "Entity accuracy", "Wrong entities passed", "n"],
+            _metric_rows(cascade["entities_by_kind"], names),
+        )
+        + "\n\n**By spoken form**\n\n"
+        + table(
+            ["Language / form", "Entity accuracy", "Wrong entities passed", "n"],
+            _metric_rows(cascade["entities_by_style"], names),
+        )
+    )
+
+
+def block_roundtrip(cfg: SpeechConfig) -> str:
+    trips = _json(cfg.paths.runs / "test" / "roundtrip_metrics.json")
+    if trips is None:
+        return "Not run yet."
+    rows = [
+        [
+            k.replace("True", "verbaliser on").replace("False", "verbaliser off"),
+            pct_ci(v["survival"]),
+            pct_ci(v["dangerous"]),
+            pct_ci(v["judges_agree"]),
+            num(v["survival"]["n"]),
+        ]
+        for k, v in trips["by_language_kind"].items()
+    ]
+    return table(
+        [
+            "Design / verbaliser / language / kind",
+            "Survived both judges",
+            "Wrong value (both judges)",
+            "Judges agree",
+            "n",
+        ],
+        rows,
+    )
+
+
+def block_latency(cfg: SpeechConfig) -> str:
+    data = _json(cfg.paths.results / LATENCY_FILE)
+    if not data:
+        return "Not measured yet."
+    rows = [
+        [
+            name,
+            num(r.get("first_audio_median_s"), 2),
+            num(r.get("first_audio_p90_s"), 2),
+            num(r.get("asr_rtf_median"), 3),
+            num(r.get("tts_rtf_median"), 3),
+            num(r.get("peak_mlx_gb"), 2),
+            num(r.get("max_rss_gb"), 2),
+            str(len(r.get("turns", []))),
+        ]
+        for name, r in sorted(data.items())
+    ]
+    return table(
+        [
+            "System",
+            "First audio median (s)",
+            "p90 (s)",
+            "ASR RTF",
+            "TTS RTF",
+            "MLX peak (GB)",
+            "Max RSS (GB)",
+            "Turns",
+        ],
+        rows,
+    )
+
+
+def block_ablations(cfg: SpeechConfig) -> str:
+    summary = _json(cfg.paths.runs / "test" / "summary.json")
+    if summary is None or not summary.get("ablations"):
+        return "Not run yet."
+    rows = [
+        [
+            name,
+            pct_ci(m.get("wrong_entities_passed")),
+            pct_ci(m.get("entity_accuracy")),
+            pct_ci(m.get("wer")),
+            pct_ci(m.get("answer_accuracy")),
+        ]
+        for name, m in summary["ablations"].items()
+    ]
+    return table(
+        ["Ablation", "Wrong entities passed", "Entity accuracy", "WER", "Answer accuracy"], rows
+    )
+
+
+def block_curves(cfg: SpeechConfig) -> str:
+    cascade = _json(cfg.paths.runs / "test" / "cascade" / "metrics.json")
+    if cascade is None:
+        return "Not run yet."
+    rc = [r for r in cascade["risk_coverage"] if round(r["tau"] * 10) == r["tau"] * 10]
+    rows = [[f"{r['tau']:.1f}", pct(r["coverage"]), pct(r["risk"])] for r in rc]
+    cal = cascade["calibration"]
+    return (
+        table(["Tau", "Coverage", "Selective risk"], rows)
+        + "\n\nCalibration of transcript confidence on entity sentences: ECE "
+        + (f"{cal['ece']:.3f}" if cal["ece"] is not None else "-")
+        + f" over {cal['n']} sentences."
+    )
+
+
+def block_ledger(cfg: SpeechConfig) -> str:
+    entries = read_ledger(cfg.paths.results / LEDGER_FILE)
+    if not entries:
+        return "No test runs yet."
+    rows = [
+        [e["time"], e["event"], str(e.get("design")), str(e.get("rerun_reason") or "")]
+        for e in entries
+    ]
+    return table(["Time", "Event", "Design", "Rerun reason"], rows)
+
+
+def render_blocks(cfg: SpeechConfig) -> dict[str, str]:
+    return {
+        "setup": block_setup(cfg),
+        "end_to_end": block_end_to_end(),
+        "selection": block_selection(cfg),
+        "headline": block_headline(cfg),
+        "entities": block_entities(cfg),
+        "roundtrip": block_roundtrip(cfg),
+        "latency": block_latency(cfg),
+        "ablations": block_ablations(cfg),
+        "curves": block_curves(cfg),
+        "ledger": block_ledger(cfg),
+    }
+
+
+def skeleton() -> str:
+    parts = ["# Step 4: speech in and out, results\n"]
+    for name in BLOCKS:
+        parts.append(f"## {name.replace('_', ' ').capitalize()}\n\n{wrap(name, 'Not run yet.')}\n")
+    return "\n".join(parts)
+
+
+def update_report(path: Path, blocks: dict[str, str]) -> str:
+    text = path.read_text(encoding="utf-8") if path.is_file() else skeleton()
+
+    def replace(match: re.Match[str]) -> str:
+        name = match["name"]
+        return wrap(name, blocks[name]) if name in blocks else match[0]
+
+    updated = BLOCK_RE.sub(replace, text)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(updated, encoding="utf-8")
+    return updated
+
+
+__all__ = ["METRICS_DIR", "REPORT_FILE", "render_blocks", "update_report"]

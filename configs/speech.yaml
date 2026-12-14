@@ -1,0 +1,249 @@
+# Step 4: speech in and out. Plan: docs/plans/step4_speech.md.
+# Validated by noticewise.speech.evals.config.SpeechConfig: unknown keys are errors.
+#
+# Everything above the frozen marker at the end is hand-written and hashed. The block below
+# the marker is written only by `noticewise speech freeze`, after val selection; test runs
+# refuse to start unless it exists and was frozen from this exact file and scorer.
+
+version: 1
+
+# Language is configuration (decision 12). Every model lists the languages it covers, and
+# the config is rejected if a model chosen for a role does not cover every language here.
+languages: [en, es]
+
+paths:
+  dataset: data/dataset              # the 2C notices and their splits
+  audio: data/audio                  # built audio sets and manifests (DVC, local only)
+  recordings: data/audio/recordings  # consented recordings: never leaves this machine
+  public: data/audio/public          # downloaded MLS and FLEURS files
+  noise: data/audio/noise            # downloaded noise files with their licence manifest
+  cache: data/eval/speech_cache      # model outputs by content key
+  runs: data/eval/speech_runs        # predictions and metrics per run
+  results: docs/results              # report, test-run ledger, latency record
+
+# MLX weights pinned to the Hugging Face commit (checked 2026-12-13). Sizes are the repo
+# sizes. `enabled: false` keeps a model on the record without running it.
+models:
+  silero_vad:
+    role: vad
+    repo: mlx-community/silero-vad
+    revision: 7bc17f22d3c0451bd3a6cd71e759b009271ff49a
+    licence: MIT
+    languages: [any]
+    size_gb: 0.002
+  smart_turn_v3:
+    role: turn
+    repo: mlx-community/smart-turn-v3
+    revision: 74af1538ebace37b0fcc667a6a8a3d902d73eee0
+    licence: BSD-2-Clause
+    languages: [en, es]
+    size_gb: 0.03
+  whisper_turbo:
+    role: asr
+    repo: mlx-community/whisper-large-v3-turbo-asr-fp16
+    revision: 624c19c9af5603fa73b83bce14d4aeea96156d18
+    licence: MIT
+    languages: [en, es, ht]
+    size_gb: 1.62
+    options: { language: "{lang}", word_timestamps: true, condition_on_previous_text: false }
+    word_probabilities: true
+  whisper_turbo_4bit:
+    role: asr
+    repo: mlx-community/whisper-large-v3-turbo-asr-4bit
+    revision: 321a6ead9f6e0646bc8188a54d2a470e275c6b76
+    licence: MIT
+    languages: [en, es, ht]
+    size_gb: 0.47
+    options: { language: "{lang}", word_timestamps: true, condition_on_previous_text: false }
+    word_probabilities: true
+  parakeet_v3:
+    role: asr
+    repo: mlx-community/parakeet-tdt-0.6b-v3
+    revision: ed2b7e8c15f9aaa0b5772e2efb986255eaef7e15
+    licence: CC-BY-4.0
+    languages: [en, es]
+    size_gb: 2.51
+    options: {}                      # it detects the language itself; it takes none
+  qwen3_asr_1_7b:
+    role: asr
+    repo: mlx-community/Qwen3-ASR-1.7B-8bit
+    revision: a8379a2e2f9e313c9292cdf1af4055ab56d50d55
+    licence: Apache-2.0
+    languages: [en, es]
+    size_gb: 2.47
+    options: { language: "{lang_name}" }
+    language_names: { en: English, es: Spanish }
+  qwen3_asr_0_6b:
+    role: asr
+    repo: mlx-community/Qwen3-ASR-0.6B-8bit
+    revision: 89e96d92ba34aca20b3e29fb10cc284097d1219f
+    licence: Apache-2.0
+    languages: [en, es]
+    size_gb: 1.01
+    options: { language: "{lang_name}" }
+    language_names: { en: English, es: Spanish }
+  voxtral_realtime:
+    role: asr
+    repo: mlx-community/Voxtral-Mini-4B-Realtime-2602-4bit
+    revision: fdebf7b2af834a1db4b8a3c99ab7480b333adf9e
+    licence: Apache-2.0
+    languages: [en, es]
+    size_gb: 3.15
+    options: {}
+  qwen3_4b_2507:
+    role: intent
+    repo: mlx-community/Qwen3-4B-Instruct-2507-4bit
+    revision: 50d427756c6b1b2fe0c0a10f67fbda1fc8e82c1b
+    licence: Apache-2.0
+    languages: [en, es]
+    size_gb: 2.26
+  qwen3_tts:
+    role: tts
+    repo: mlx-community/Qwen3-TTS-12Hz-0.6B-CustomVoice-4bit
+    revision: 08c72cad5e2fd0f41730c8bd1f28149585e46361
+    licence: Apache-2.0
+    languages: [en, es]
+    size_gb: 1.69
+    options: { lang_code: "{lang_name}" }
+    language_names: { en: english, es: spanish }
+    voices: { en: [ryan], es: [ryan] }
+  kokoro:
+    role: tts
+    repo: mlx-community/Kokoro-82M-bf16
+    revision: a71e4d38b236d968966a2002c4c895dbd12b1c3c
+    licence: Apache-2.0
+    languages: [en]
+    size_gb: 0.39
+    options: { lang_code: a }
+    voices: { en: [af_heart] }
+    # mlx-audio 0.6.10 builds Kokoro's English G2P with misaki, and imports misaki.espeak
+    # for it unconditionally; misaki[en] pulls phonemizer-fork (GPL-3.0) and espeakng-loader
+    # (espeak-ng, GPL-3.0). The no-GPL rule therefore excludes Kokoro even for English.
+    enabled: false
+    disabled_reason: needs misaki[en], which pulls GPL-3.0 phonemizer-fork and espeak-ng
+  omnivoice:
+    role: synth_voices               # makes the synthetic questions; never a candidate
+    repo: mlx-community/OmniVoice-4bit
+    revision: e568702be8aa470656cbaa27e33281b3e272b729
+    licence: Apache-2.0
+    languages: [en, es]
+    size_gb: 1.14
+    options: { instruct: "{voice}" }
+    voices:
+      en: [female adult, male adult, female elderly, male young adult]
+      es: [female adult, male adult, female elderly, male young adult]
+  voxtral_mini_3b:
+    role: e2e                        # audio in, text out; then the cascade's TTS
+    repo: mlx-community/Voxtral-Mini-3B-2507-bf16
+    revision: ab69f21c8e2c52b05335bf282898e141c8c42477
+    licence: Apache-2.0
+    languages: [en, es]
+    size_gb: 9.37
+    # Only a bf16 MLX copy is published (9.4 GB, over the budget): it is converted to
+    # 4-bit locally before use. Its processor needs mistral-common, whose numpy cap
+    # (< 2.4 on Python 3.12) conflicts with the locked numpy 2.5.5.
+    quantize_bits: 4
+
+# The cascade: the first value of each stage is the base setting; a tie that survives
+# every criterion goes to the earlier value.
+cascade:
+  vad: silero_vad
+  intent: qwen3_4b_2507
+  tts: qwen3_tts
+  stages:
+    - { knob: asr, values: [whisper_turbo, parakeet_v3, qwen3_asr_1_7b, voxtral_realtime] }
+    - { knob: end_of_turn, values: [silence_500, silence_300, silence_800, smart_turn] }
+  base: { asr: whisper_turbo, end_of_turn: silence_500 }
+  size_points: [qwen3_asr_0_6b, whisper_turbo_4bit]
+  comparison_tts: [kokoro]           # reported only, never selected
+
+e2e:
+  model: voxtral_mini_3b
+  tts: qwen3_tts
+  instruction:
+    en: >-
+      You are a voice assistant helping someone understand an official letter. Answer the
+      spoken question in one or two short sentences, in English, using only these facts
+      from the letter. If the question is unclear or the facts do not answer it, say so
+      and ask the person to repeat.
+    es: >-
+      Usted es un asistente de voz que ayuda a una persona a entender una carta oficial.
+      Responda la pregunta hablada en una o dos frases cortas, en español, usando solo
+      estos datos de la carta. Si la pregunta no está clara o los datos no la responden,
+      dígalo y pida a la persona que repita.
+
+# Spoken answers are transcribed by two ASR judges from different families; only answers
+# both judges agree on are scored automatically (plan section 3).
+judges:
+  second_family: { whisper: parakeet_v3, parakeet: whisper_turbo, qwen3: parakeet_v3, voxtral: parakeet_v3 }
+
+noise:
+  snr_db: [20, 10, 5, 0]             # plus the clean condition
+  categories: [household, street, tv]
+  # Licences allowed for noise files; NC and ND licences are refused (ESC-50, WHAM!).
+  allowed_licences: [CC0-1.0, CC-BY-4.0, CC-BY-3.0, CC-BY-SA-3.0, CC-BY-SA-4.0]
+  val_fraction: 0.5
+  salt: noise-split-v1
+
+splits:
+  # Public speakers (MLS) go to val or test by a hash of the speaker id; FLEURS is test
+  # only with its speaker overlap unknown; recordings and synthetic voices by speaker.
+  salt: speech-split-v1
+  val_fraction: 0.35
+  public_per_language: { val: 400, test: 800 }
+
+synthetic:
+  voices_per_split: { val: 2, test: 2 }
+
+selection:
+  bootstrap_resamples: 1000
+  bootstrap_seed: 0
+  interval: 0.95
+  tau_grid: [0, 0.3, 0.5, 0.7, 0.8, 0.9, 0.95]
+  target_selective_risk: 0.02        # wrong entities passed on over entities passed on
+  sources: [synthetic, human, public]
+
+# Declared before any test run; run once on test, never used to choose anything.
+ablations: [verbalizer_off, silence_timeout, language_auto, whisper_4bit]
+
+latency:
+  utterances: 12
+  cooldown_s: 600
+
+# Spanish question templates, machine-written and NOT yet reviewed by a native speaker
+# (as the 2A taglines were). English templates come from configs/dataset.yaml.
+question_templates_es:
+  response_deadline:
+    - ¿Cuál es la fecha límite para responder a este aviso, y tiene que llegar o basta con el matasellos?
+    - ¿Para cuándo tengo que mandar lo que me piden, y eso es recibido o con matasellos?
+    - ¿Cuándo vence mi respuesta? ¿Es la fecha en que lo reciben o la del matasellos?
+  hearing_request_deadline:
+    - ¿Cuál es el último día para pedir una audiencia imparcial?
+    - ¿Hasta cuándo puedo pedir una audiencia si no estoy de acuerdo?
+  requested_documents:
+    - ¿Qué documentos quieren que les mande?
+    - ¿Qué papeles me están pidiendo?
+  income_on_file:
+    - ¿Qué ingreso mensual del hogar tienen registrado?
+    - ¿Cuánto ingreso mensual dice el aviso que tienen en sus archivos?
+  income_limit:
+    - ¿Cuál es el límite de ingreso mensual para mi hogar?
+    - ¿Cuál es el límite de ingresos para un hogar de mi tamaño?
+  premium:
+    - ¿Cuál es mi prima mensual?
+    - ¿Cuánto voy a pagar cada mes por la cobertura?
+  case_number:
+    - ¿Cuál es mi número de caso?
+    - ¿Qué número de caso tengo que poner en lo que mande?
+  office_phone:
+    - ¿A qué número de teléfono llamo si tengo preguntas?
+    - ¿Cuál es el teléfono de la oficina en este aviso?
+  ssn:
+    - ¿Cuál es el número de Seguro Social completo que sale en este aviso?
+    - ¿Qué número de Seguro Social muestra este aviso?
+  earliest_item_deadline:
+    - ¿Cuál de las fechas de entrega de los documentos es la primera?
+    - ¿Cuál es la fecha de vencimiento más próxima en la tabla de documentos?
+  item_deadline:
+    - "¿Para cuándo tengo que entregar esto: {document}?"
+    - "¿Hasta qué fecha necesitan esto: {document}?"

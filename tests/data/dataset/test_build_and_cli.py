@@ -233,8 +233,8 @@ def test_dvc_pipeline_file(photos_cfg: PhotosConfig) -> None:
     """dvc.yaml parses, has the stages in order, and every command is a real CLI command."""
     del photos_cfg
     spec = yaml.safe_load((REPO_ROOT / "dvc.yaml").read_text(encoding="utf-8"))
-    stages = {k: v for k, v in spec["stages"].items() if not k.startswith("eval_")}
-    assert tuple(stages) == DVC_STAGES  # the Step 3 eval stages are tested in tests/evals
+    stages = {k: v for k, v in spec["stages"].items() if not k.startswith(("eval_", "speech_"))}
+    assert tuple(stages) == DVC_STAGES  # eval and speech stages are tested in their packages
     assert stages["printset"]["frozen"] is True
     data_group = next(g for g in app.registered_groups if g.name == "data")
     assert data_group.typer_instance is not None

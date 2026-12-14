@@ -39,7 +39,7 @@ vision = [
     "segno==1.6.6",
     "pytesseract==0.3.13",
 ]
-# Local models for document reading (Step 3). Apple silicon only: MLX runs on the Metal GPU.
+# Local models for document reading (Step 3) and speech (Step 4). Apple silicon only: MLX runs on the Metal GPU.
 # Linux CI resolves these away and tests the pipelines with a fake extractor. Pinned exactly:
 # outputs are cached by model and runtime version.
 models = [
@@ -47,6 +47,8 @@ models = [
     "mlx-lm==0.32.2; sys_platform == 'darwin' and platform_machine == 'arm64'",
     "mlx-vlm==0.8.3; sys_platform == 'darwin' and platform_machine == 'arm64'",
     "llguidance==1.9.1; sys_platform == 'darwin' and platform_machine == 'arm64'",
+    # Speech models (Step 4): VAD, ASR, TTS and the end-to-end comparison, one runtime.
+    "mlx-audio==0.6.10; sys_platform == 'darwin' and platform_machine == 'arm64'",
 ]
 # Experiment tracking for the evaluation runs (Step 3), on every platform so CI tests it.
 tracking = [

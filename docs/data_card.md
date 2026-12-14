@@ -180,6 +180,27 @@ The scorer is in `noticewise.evals.answers`:
 - **Distractors are rule-based**: a fixed list of roles per question type. They are not
   learned or validated against real reader errors.
 
+## Speech evaluation data (Step 4)
+
+Audio for the Step 4 speech evaluation lives in `data/audio/` (git-ignored, local DVC store
+only). It is built by `noticewise speech script` and `build-audio`; see
+[plans/step4_speech.md](plans/step4_speech.md).
+
+- **Prompts** come from the 2C notices of val and test only, so test values stay in test.
+  Spanish question and sentence templates are machine-written and not yet reviewed.
+- **Synthetic voices** (OmniVoice, not a candidate model) read the prompts; each voice is a
+  speaker, assigned to val or test by a salted hash. Always labelled synthetic.
+- **Recorded people:** consenting adults only, under the
+  [consent form](recording_consent.md) and [recording protocol](recording_script.md).
+  Anonymous speaker codes, invented content only, each speaker wholly in one split,
+  withdrawal honoured by deleting the files and rebuilding. Never published or uploaded.
+- **Public read speech:** Multilingual LibriSpeech (CC-BY-4.0) with speaker-disjoint
+  val/test by a hash of the speaker id; FLEURS (CC-BY-4.0) test only, labelled "speaker
+  overlap unknown" because it has no speaker ids. Common Voice is skipped for now.
+- **Noise:** DEMAND, MUSAN and FSD50K clips listed in `data/audio/noise/manifest.yaml`
+  with their licences; NC and ND licences are refused. Noise files are split between val
+  and test; noisy audio is mixed on the fly at 20, 10, 5 and 0 dB with a seed per condition.
+
 ## Intended use
 
 - Training and evaluating document readers (OCR pipelines and small vision-language models)

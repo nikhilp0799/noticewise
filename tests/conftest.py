@@ -10,7 +10,12 @@ from noticewise.config import CONFIG_ENV_VAR
 
 # Session fixtures shared by several test packages. As plugins they are defined once, so a
 # session builds each of them once (a fixture imported into two conftests is built twice).
-pytest_plugins = ["tests.fixtures.data", "tests.fixtures.dataset", "tests.fixtures.evals"]
+pytest_plugins = [
+    "tests.fixtures.data",
+    "tests.fixtures.dataset",
+    "tests.fixtures.evals",
+    "tests.fixtures.speech",
+]
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 
