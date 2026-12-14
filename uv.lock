@@ -3425,6 +3425,7 @@ data = [
 models = [
     { name = "llguidance", marker = "platform_machine == 'arm64' and sys_platform == 'darwin'" },
     { name = "mlx", marker = "platform_machine == 'arm64' and sys_platform == 'darwin'" },
+    { name = "mlx-audio", marker = "platform_machine == 'arm64' and sys_platform == 'darwin'" },
     { name = "mlx-lm", marker = "platform_machine == 'arm64' and sys_platform == 'darwin'" },
     { name = "mlx-vlm", marker = "platform_machine == 'arm64' and sys_platform == 'darwin'" },
 ]
@@ -3461,6 +3462,7 @@ requires-dist = [
     { name = "llguidance", marker = "platform_machine == 'arm64' and sys_platform == 'darwin' and extra == 'models'", specifier = "==1.9.1" },
     { name = "mlflow", marker = "extra == 'tracking'", specifier = "==3.18.0" },
     { name = "mlx", marker = "platform_machine == 'arm64' and sys_platform == 'darwin' and extra == 'models'", specifier = "==0.32.5" },
+    { name = "mlx-audio", marker = "platform_machine == 'arm64' and sys_platform == 'darwin' and extra == 'models'", specifier = "==0.6.10" },
     { name = "mlx-lm", marker = "platform_machine == 'arm64' and sys_platform == 'darwin' and extra == 'models'", specifier = "==0.32.2" },
     { name = "mlx-vlm", marker = "platform_machine == 'arm64' and sys_platform == 'darwin' and extra == 'models'", specifier = "==0.8.3" },
     { name = "opencv-python-headless", marker = "extra == 'vision'", specifier = "==4.14.0.94" },

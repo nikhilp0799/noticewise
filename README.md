@@ -354,17 +354,33 @@ There is no public dataset of real people's benefit letters, and there should no
 
 ## Step 4 — Speech in and out
 
-**Status: not started.**
+**Status: in progress.** Plan accepted with changes (2026-12-13): [docs/plans/step4_speech.md](docs/plans/step4_speech.md). Code, tests and CI fakes are built; model runs wait for the Step 3 test campaign. Results will be in `docs/results/step4_speech.md`.
 
 **How it works:** speech recognition models like Whisper convert audio to a log-mel spectrogram and decode text from it. Voice activity detection decides when the user has stopped speaking. A voice turn has a latency budget — listen, think, speak — and users notice anything much over a second or two before the reply starts.
 
 **Build:**
-- VAD (Silero class), ASR (faster-whisper / whisper.cpp), TTS (Piper / Kokoro class).
-- **Cascade:** ASR → text model → TTS.
-- **End-to-end:** a small omni-modal model (Qwen2.5-Omni / Gemma 3n class; re-checked at build time).
-- Streaming where it helps time-to-first-audio.
+- One local runtime, mlx-audio: Silero VAD with a silence or smart-turn end-of-turn rule; ASR candidates Whisper large-v3-turbo, Parakeet-TDT-0.6B-v3, Qwen3-ASR and Voxtral Realtime, chosen on val; TTS Qwen3-TTS-0.6B in English and Spanish.
+- **Cascade:** VAD → ASR → the text model routes the question → the answer comes from ground truth through a template and a verbaliser (the TTS never sees a digit: "07/09" means 7 September in Spanish) → TTS.
+- **End-to-end comparison:** Voxtral-Mini-3B (audio in, text out) followed by the same TTS.
+- English and Spanish (configurable), our own inverse text normalisation for spoken numbers, a streaming session interface for Step 13, and a licence test that keeps GPL packages out.
 
-**Measure:** word error rate by language and noise level; time to first audio; failure cases per approach (numbers and dates spoken aloud are a known weak spot — test them specifically).
+**Finding (2026-12-13):** no small, permissively licensed speech-to-speech model with Spanish speech output fits in 16 GB, so the end-to-end side of the comparison is audio-in, text-out plus TTS.
+
+| Model | Licence | Size | Speech out | Verdict |
+|---|---|---|---|---|
+| Qwen2.5-Omni-7B | Apache-2.0 | 22 GB bf16; no MLX port with the speech head | en, zh | does not fit; no Spanish speech |
+| Qwen2.5-Omni-3B | Qwen Research (non-commercial) | MLX text-out only | - | licence; no speech out in MLX |
+| Qwen3-Omni-30B-A3B | Apache-2.0 | 21.8 GB at 4-bit | multi | does not fit 16 GB |
+| Nemotron-3-Nano-Omni-30B-A3B | other | 20.7 GB at 4-bit | - | does not fit |
+| NemotronLabs-VoiceChat-11B | OpenMDW-1.1 | 9.2 GB at 4-bit | en | over budget, English only |
+| Ming-3.0-audio-tiny | MIT | 8.75 GB at 4-bit | en, zh | over budget, no Spanish |
+| MiMo-Audio-7B | MIT | 16 GB bf16, no MLX 4-bit | en, zh | does not fit, no Spanish |
+| Kimi-Audio-7B | MIT | 22.6 GB (MLX) | en, zh | does not fit |
+| Gemma 3n E2B / E4B | Gemma terms | 10.9 / 15.7 GB | text only | no speech out |
+| Moshi (moshiko q4) | CC-BY-4.0 | 5.2 GB | en | takes no text context |
+| LFM2.5-Audio-1.5B | LFM Open License 1.0 | 1.8 GB at 4-bit | en | not permissive (free under $10M revenue), English only |
+
+**Measure:** word error rate by language and noise level (household, street and TV noise at 20 to 0 dB); entity accuracy and wrong entities passed on for dates, amounts, case numbers and phone numbers, on their own; a TTS round trip through two ASR judges, with and without the verbaliser; time to first audio, real-time factor and peak memory from short cool-start runs. Synthetic voices, recorded people (consented, local only) and public read speech are reported separately, never pooled.
 
 **Acceptance:** cascade vs end-to-end table across languages and noise; numbers-in-speech accuracy reported on its own.
 

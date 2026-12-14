@@ -1,6 +1,8 @@
 # Step 4 — Speech in and out (plan)
 
-- **Status:** plan, for review (2026-12-13). Nothing below is built yet.
+- **Status:** accepted with changes (2026-12-13); code, tests and fakes built. No speech
+  model has been downloaded or run yet: model runs wait for the photo shoot and the Step 3
+  test campaign.
 - **Goal:** measure how well local speech models let a person *ask* about a notice and
   *hear* the answer, with dates, amounts and case numbers measured on their own, because
   a misheard deadline matters more than any other word.
@@ -19,6 +21,84 @@
 - **Scheduling:** while the photo shoot and the Step 3 test campaign run, only planning,
   small checks and code with a fake model. Model downloads (about 10 GB) and every long
   run wait for your go.
+
+## Decisions on acceptance (2026-12-13)
+
+1. **End-to-end:** the middle design, **Voxtral-Mini-3B** (audio in, text out) followed by
+   the cascade's TTS, is the comparison to the cascade. LFM2.5-Audio is dropped.
+   - **Finding (recorded here, in the README and in the report):** no small, permissively
+     licensed speech-to-speech model with Spanish speech output fits 16 GB. Section 3 has
+     the table.
+2. **TTS:** Qwen3-TTS-0.6B for both languages; Kokoro for English only, as a comparison
+   row. No espeak-ng or other GPL dependency anywhere, enforced by a licence test.
+3. **Recordings:** at least 4 consenting speakers per language (2 val, 2 test), with a
+   plain-language consent form ([../recording_consent.md](../recording_consent.md)) and a
+   recording protocol ([../recording_script.md](../recording_script.md)). Recordings live
+   only in the local DVC store.
+4. **Common Voice:** skipped for now.
+5. **ITN:** our own English and Spanish inverse text normalisation, with thorough tests,
+   especially Spanish dates and amounts.
+6. **Dates** are spoken from the ISO date as words, with the verbaliser-off ablation.
+
+Everything else in "Decisions to review" was accepted as recommended.
+
+## Implementation notes (2026-12-13)
+
+What the build found, and where it departs from the plan:
+
+- **Kokoro cannot be a comparison row without GPL.** mlx-audio 0.6.10 builds Kokoro's
+  English phonemiser with `misaki` and imports `misaki.espeak` for it unconditionally;
+  `misaki[en]` pulls `phonemizer-fork` (GPL-3.0) and `espeakng-loader` (espeak-ng,
+  GPL-3.0). So Kokoro is declared in `configs/speech.yaml` with `enabled: false` and the
+  reason, and is not installed. Running it would need a decision from you (for example, a
+  shim that disables the espeak fallback, at the cost of skipping unknown words).
+- **Voxtral-Mini-3B has a dependency conflict.** Its processor (transformers) needs
+  `mistral-common`, which caps numpy below 2.4 on Python 3.12; the lock has numpy 2.5.5.
+  Downgrading numpy before the Step 3 test run is not safe, so `mistral-common` is not
+  installed yet and the adapter is untested against weights. Options when model runs
+  start: run the end-to-end design under Python 3.13 (no cap there), or pin numpy below 2.4
+  after the Step 3 test campaign and re-check Step 3's cache keys. Its 4-bit conversion
+  (`quantize_bits: 4`, about 10 GB of downloads) also waits.
+- **Existing GPL packages in the lock.** The licence test (`tests/test_licences.py`,
+  inventory in `configs/licences.yaml`) found three GPL-family packages that predate Step 4:
+  **PyMuPDF** (AGPL-3.0; the data extra since Step 2A, also the Step 3 oracle text) and,
+  through the `dvc` developer tool group only, **grandalf** (GPL-2.0) and **pygit2**
+  (GPL-2.0 with a linking exception). They are recorded as reviewed exceptions; any new GPL
+  package fails the test. Whether to replace PyMuPDF is your decision. LGPL packages are
+  allowed (`num2words` is not used; `pyphen` is tri-licensed).
+- **WER is our own** word and character edit distance on ITN-normalised text, not jiwer:
+  about 20 lines, tested, and one dependency fewer.
+- **Shared code is imported, not moved.** The bootstrap interval, report helpers, ledger
+  reader and cache come from `noticewise.evals` by import. Moving those files before the
+  Step 3 test run would change the code hashes its ledger records.
+- **Noisy audio is mixed on the fly**, seeded from the condition, instead of being stored:
+  `conditions.jsonl` describes each (utterance, noise file, SNR, seed) and
+  `load_condition` rebuilds it exactly. Only clean files are stored.
+- **One answer scorer for both designs.** The cascade's reply, the end-to-end model's text,
+  and either one transcribed back by the two ASR judges all go through `score_answer`
+  (the entity extractors plus the 2C normalisers). The headline "wrong values spoken" is
+  comparable across designs.
+- **Numeric spoken dates are ambiguous with years.** "Eleven sixteen, twenty twenty-six"
+  first reads as the group 1116; the date extractor falls back to a date reading (month and
+  day before a comma, the year paired at the end). A spelled letter "O" in a case number is
+  not read as zero.
+- **The fakes are real audio.** The CI voice encodes text as tones that the fake recogniser
+  decodes (after resampling, VAD and mixing at 0 dB), then mishears a seeded share of
+  words. The whole chain (scripts, ingest, mixing, VAD, cascade, end-to-end stand-in, round
+  trip, selection, freeze, ledger, report and the streaming session) runs in CI.
+- **Spanish answers name English documents.** The 2A notices are English, so a Spanish
+  answer lists the requested documents by their English names. Reported as a limitation.
+- **Smoke run with real models (2026-12-13, on AC power, about 2 minutes; 2.2 GB of
+  weights downloaded to the Hugging Face cache):** Silero VAD, Whisper large-v3-turbo 4-bit
+  and Qwen3-TTS-0.6B 4-bit through the adapters, on four answers (a date and an amount in
+  each language). Loading took 2, 7 and 19 s. Three values came back exactly through TTS
+  and ASR. The Spanish amount did not: Qwen3-TTS produced 23 s of audio for a 5-second
+  sentence and Whisper heard "613 dólares y es con 63 centavos", which the extractor first
+  read as 613.00 (a wrong value). The extractor now allows up to two filler words before
+  the cents; the long Spanish TTS output is a real-model observation to check on val. No
+  evaluation numbers come from this run.
+- **The session closes every turn.** A barge-in before the first audio chunk still emits
+  `turn.done` with `barged_in: true`.
 
 ## 0. Hardware, runtime and models (checked 2026-12-13)
 
@@ -170,7 +250,7 @@ Each is a choice that is yours, or a departure from your brief, with my recommen
     - If Step 1 picks Haitian Creole: only Whisper covers it among these ASR models, and
       none of these TTS models do. The check will say so rather than fail quietly.
 13. **Recordings of people are personal data.**
-    - Written consent per speaker (template in `docs/speech_consent.md`), anonymous
+    - Written consent per speaker (form in `docs/recording_consent.md`), anonymous
       speaker ids, withdrawal honoured by deleting the speaker's files and rebuilding.
     - Audio stays in `data/` (git-ignored, DVC local remote only), and the data card gets a
       speech section.
@@ -249,11 +329,13 @@ second language, runs on this Mac. Checked 2026-12-13:
 | Moshi (moshiko q4) | CC-BY-4.0 | 5.2 GB | en | fits, but takes no text context: it cannot be told the notice's facts |
 | **LFM2.5-Audio-1.5B** | LFM Open License 1.0 (free under $10M revenue) | **1.8 GB** at 4-bit | en | **fits and takes a system prompt; not permissive, English only** |
 
-**Verdict:** none fits with a permissive licence and Spanish speech. The recommendation is
-decision 4 (LFM2.5-Audio as an English-only research reference).
+**Verdict (a finding):** no small, permissively licensed speech-to-speech model with
+Spanish speech output fits 16 GB. Accepted on 2026-12-13: the comparison design is
+Voxtral-Mini-3B (Apache-2.0, audio in, text out, Spanish) followed by the cascade's TTS;
+LFM2.5-Audio is dropped.
 
 **How the end-to-end model is scored:**
-- **Inputs:** the same audio, the notice facts as a system prompt and a fixed instruction
+- **Inputs:** the same audio, the notice facts as text and a fixed instruction
   ("answer only from these facts; if the question is unclear, ask again").
 - **Scoring:** its spoken answer is transcribed by *two* different ASR judges (the val
   winner and a model from another family) and scored with the same ITN and normalisers.
@@ -281,7 +363,7 @@ decision 4 (LFM2.5-Audio as an English-only research reference).
     test values stay in test;
   - spoken-form variety: "December fourth", "twelve four", "the fourth of December",
     "oh-seven-oh-nine".
-- **Recording protocol:** `docs/speech_capture_protocol.md`. Phone, quiet room, 16 kHz
+- **Recording protocol:** `docs/recording_script.md`. Phone, quiet room, 16 kHz
   WAV, one file per prompt; an ingest check flags clipping, silence and wrong duration.
 - **Noise mixing:** each clean utterance at each SNR, its noise file drawn from that
   split's own noise pool, seeded by the utterance id.
@@ -407,7 +489,7 @@ src/noticewise/speech/data/          public sets, noise, scripts, ingest, mixing
 src/noticewise/speech/evals/         scoring, selection, freeze/ledger, latency, report
 typings/                             stubs for the mlx-audio functions used
 tests/speech/
-docs/speech_capture_protocol.md, docs/speech_consent.md
+docs/recording_script.md, docs/recording_consent.md, configs/licences.yaml
 docs/results/step4_speech.md, step4_test_runs.jsonl, step4_latency.json
 ```
 

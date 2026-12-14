@@ -1,10 +1,12 @@
-# Step 2 data pipeline (plan: docs/plans/step2c_dataset.md) and Step 3 evaluation (plan:
-# docs/plans/step3_document_vision.md). Local only: the remote lives in .dvc/config.local.
+# Step 2 data pipeline (plan: docs/plans/step2c_dataset.md), Step 3 evaluation (plan:
+# docs/plans/step3_document_vision.md) and Step 4 speech (docs/plans/step4_speech.md).
+# Local only: the remote lives in .dvc/config.local.
 # `dvc repro` rebuilds every stage whose inputs changed.
 #
 # generate ─────────────────────────────┐
 # printset (frozen) ─► ingest ─► audit ─┴─► splits ─► augment ─► questions
 #   splits ─► eval_simulated ─► eval_val_{ocr_llm,vlm} ─► (freeze) ─► eval_test_{ocr_llm,vlm}
+#   splits ─► speech_script ─► speech_audio ─► speech_val ─► (freeze) ─► speech_test
 #
 # The printset is frozen: it describes paper that is already printed and photographed.
 # Rebuilding it would change its id and cut every photo off from its ground truth.
@@ -233,4 +235,81 @@ stages:
       - docs/results/step3_metrics/test_vlm.json:
           cache: false
       - docs/results/step3_metrics/test_unseen_layout_vlm.json:
+          cache: false
+
+  # Step 4: speech in and out (plan: docs/plans/step4_speech.md). Recordings stay local:
+  # data/audio is git-ignored and only the local DVC store holds it.
+  speech_script:
+    cmd: uv run noticewise speech script
+    deps:
+      - data/dataset/splits
+      - configs/dataset.yaml
+      - src/noticewise/speech/answers.py
+      - src/noticewise/speech/data/scripts.py
+      - src/noticewise/speech/data/build.py
+      - src/noticewise/speech/verbalize.py
+    params:
+      - configs/speech.yaml:
+          - languages
+          - question_templates_es
+    outs:
+      - data/audio/prompts.jsonl
+      - data/audio/scripts
+
+  speech_audio:
+    cmd: uv run --extra models noticewise speech build-audio --synthetic
+    deps:
+      - data/audio/prompts.jsonl
+      - data/audio/recordings
+      - data/audio/noise
+      - src/noticewise/speech/data
+      - src/noticewise/speech/audio.py
+    params:
+      - configs/speech.yaml:
+          - models.omnivoice
+          - noise
+          - splits
+          - synthetic
+    outs:
+      - data/audio/synthetic
+      - data/audio/human
+      - data/audio/utterances.jsonl
+      - data/audio/conditions.jsonl
+      - data/audio/noise.jsonl
+      - data/audio/ingest_flags.jsonl
+      - data/audio/audio_manifest.json:
+          cache: false
+
+  speech_val:
+    cmd: uv run --extra models noticewise speech run --split val
+    deps:
+      - data/audio/utterances.jsonl
+      - data/audio/conditions.jsonl
+      - src/noticewise/speech
+    params:
+      - configs/speech.yaml:
+          - models
+          - cascade
+          - selection
+    outs:
+      - data/eval/speech_runs/val
+    metrics:
+      - docs/results/step4_metrics/val.json:
+          cache: false
+
+  speech_test:
+    cmd: uv run --extra models noticewise speech run --split test
+    deps:
+      - data/audio/utterances.jsonl
+      - data/audio/conditions.jsonl
+      - src/noticewise/speech
+    params:
+      - configs/speech.yaml:
+          - frozen
+          - ablations
+          - e2e
+    outs:
+      - data/eval/speech_runs/test
+    metrics:
+      - docs/results/step4_metrics/test.json:
           cache: false
