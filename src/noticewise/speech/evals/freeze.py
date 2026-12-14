@@ -1,6 +1,7 @@
 """The frozen Step 4 settings and the test-run ledger (the Step 3 discipline, decision 10).
 
-- ``freeze`` writes the val winners and tau below the frozen marker of
+- ``freeze`` writes the val winners, tau and the TTS guard's calibration below the frozen
+  marker of
   ``configs/speech.yaml``, with the hash of the hand-written part and of the scoring code;
 - ``require_frozen`` refuses a test run unless that block exists and neither the
   hand-written part nor the scoring code (``SCORER_FILES``) changed since;
@@ -22,6 +23,7 @@ from noticewise.speech.config import (
     FROZEN_MARKER,
     FrozenSpeech,
     SpeechConfig,
+    TtsGuardCalibration,
     speech_config_sha256,
     split_text,
 )
@@ -68,6 +70,7 @@ def freeze(
     tau: float,
     tau_note: str,
     *,
+    tts_guard: TtsGuardCalibration,
     root: Path,
     frozen_at: str | None = None,
 ) -> FrozenSpeech:
@@ -85,6 +88,7 @@ def freeze(
         cascade=cascade,
         tau=tau,
         tau_note=tau_note,
+        tts_guard=tts_guard,
     )
     dumped = yaml.safe_dump({"frozen": block.model_dump(mode="json")}, sort_keys=True)
     config_file.write_text(f"{head.rstrip()}\n\n{FROZEN_MARKER}\n{dumped}", encoding="utf-8")

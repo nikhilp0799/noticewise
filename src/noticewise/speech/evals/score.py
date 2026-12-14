@@ -14,6 +14,9 @@ is looked for with the entity extractors (``noticewise.speech.itn``):
 - ``wrong``: a different value of the question's kind (a wrong value spoken: dangerous for
   dates);
 - ``ambiguous``: several values including or excluding the truth;
+- ``unparseable``: a number phrase of the kind that could not be read whole (no value is
+  taken from it, ``noticewise.speech.itn``); in a spoken answer, words the TTS added inside
+  a number phrase land here and are counted, not tolerated;
 - ``missed``: no value (asked again, refused, or nothing heard).
 
 For a question the notice cannot answer, ``correct`` means no value of its kind was given.
@@ -29,8 +32,10 @@ from noticewise.speech.answers import NoticeQuestion
 from noticewise.speech.itn import (
     ENTITY_OUTCOMES,
     EntityOutcome,
+    Reading,
     extract,
     normalize_spoken,
+    outcome_of,
     truth_value,
 )
 from noticewise.speech.numbers import Lang, fold
@@ -56,6 +61,41 @@ def edit_distance(ref: list[str], hyp: list[str]) -> int:
             current[j] = min(previous[j] + 1, current[j - 1] + 1, previous[j - 1] + (r != h))
         previous = current
     return previous[-1]
+
+
+def insertions(ref: list[str], hyp: list[str]) -> int:
+    """Words of ``hyp`` that a minimum edit alignment to ``ref`` cannot match or substitute:
+    the extra words heard. Ties go to substitutions, so no extra word is counted that a
+    substitution explains."""
+    rows = len(ref) + 1
+    # cost[i][j] = (edits, insertions) for ref[:i] against hyp[:j]
+    previous = [(j, j) for j in range(len(hyp) + 1)]
+    for i in range(1, rows):
+        current = [(i, 0)] + [(0, 0)] * len(hyp)
+        for j in range(1, len(hyp) + 1):
+            sub = previous[j - 1]
+            sub = (sub[0] + (ref[i - 1] != hyp[j - 1]), sub[1])
+            dele = (previous[j][0] + 1, previous[j][1])
+            ins = (current[j - 1][0] + 1, current[j - 1][1] + 1)
+            current[j] = min(sub, dele, ins)
+        previous = current
+    return previous[-1][1]
+
+
+def plain_words(text: str) -> list[str]:
+    """Words as written: folded, punctuation and hyphens as spaces, no ITN."""
+    return _PUNCT_RE.sub(" ", fold(text).replace("-", " ")).split()
+
+
+def extra_words(text: str, heard: str) -> int:
+    """Words a judge heard that ``text`` (what the TTS was given) does not have.
+
+    Plain words, no ITN: a judge that writes "2026" for "twenty twenty-six" gives fewer
+    words, never more, and a misheard number word stays one substitution (after ITN it
+    could split one number into several). Meaningful for verbalised text, which has no
+    digits or symbols for a TTS to expand into more words.
+    """
+    return insertions(plain_words(text), plain_words(heard))
 
 
 @dataclass(frozen=True)
@@ -111,12 +151,13 @@ def score_answer(question: NoticeQuestion, text: str, lang: Lang) -> AnswerScore
     kind = question.entity_kind
     if kind is None:  # pragma: no cover - every other kind has an entity
         raise ValueError(f"no entity kind for {question.kind}")
-    heard = tuple(v for v in extract(kind, text, lang) if not v.startswith("--"))
+    reading = extract(kind, text, lang)
+    # A date without its year is no answer to a deadline question.
+    dated = tuple(v for v in reading.values if not v.startswith("--"))
+    reading = Reading(dated, reading.unparseable)
     if not question.answerable or question.entity_value is None:
-        return AnswerScore("correct" if not heard else "wrong", heard)
-    gold = truth_value(kind, question.entity_value)
-    if not heard:
-        return AnswerScore("missed", heard)
-    if len(heard) == 1:
-        return AnswerScore("correct" if heard[0] == gold else "wrong", heard)
-    return AnswerScore("ambiguous", heard)
+        if reading.unparseable:
+            return AnswerScore("unparseable", reading.unparseable)
+        return AnswerScore("correct" if not reading.values else "wrong", reading.values)
+    scored = outcome_of(reading, truth_value(kind, question.entity_value))
+    return AnswerScore(scored.outcome, scored.heard)

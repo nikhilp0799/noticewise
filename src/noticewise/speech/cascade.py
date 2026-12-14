@@ -25,7 +25,7 @@ from noticewise.speech.audio import resample
 from noticewise.speech.intent import IntentModel
 from noticewise.speech.numbers import Lang
 from noticewise.speech.schema import OUT_RATE, UNCLEAR, Audio, Intent, Transcript
-from noticewise.speech.tts import Synthesizer
+from noticewise.speech.tts import GuardedSynthesizer, SentenceCheck, Synthesizer, TtsRunawayError
 from noticewise.speech.vad import Segment, TurnDetector, first_turn
 
 PAD_S = 0.2  # audio kept before the detected speech start
@@ -79,6 +79,7 @@ class TurnResult:
     audio: Audio
     segment: Segment
     timings: Timings
+    tts_fallback: bool = False  # the TTS ran away twice: the reply went out as text only
 
 
 def reply_for(
@@ -94,20 +95,47 @@ def reply_for(
     return q, spoken_answer(q, lang, verbalize=verbalize)
 
 
-def speak(
-    synthesizer: Synthesizer, text: str, lang: Lang, voice: str | None
-) -> tuple[Audio, float | None, float]:
-    """(audio at 24 kHz, seconds to the first chunk, seconds in total)."""
+@dataclass(frozen=True)
+class Spoken:
+    """A reply through the TTS.
+
+    ``fallback``: a sentence ran away on every attempt (``tts.GuardedSynthesizer``), so the
+    reply goes out as text and ``audio`` is empty. ``checks``: the guard's record of each
+    sentence (empty for an unguarded synthesizer).
+    """
+
+    audio: Audio
+    first_s: float | None
+    total_s: float
+    fallback: bool = False
+    checks: tuple[SentenceCheck, ...] = ()
+
+
+def speak(synthesizer: Synthesizer, text: str, lang: Lang, voice: str | None) -> Spoken:
+    """The reply as 24 kHz audio, timed (seconds to the first chunk and in total)."""
+    guard = synthesizer if isinstance(synthesizer, GuardedSynthesizer) else None
+    if guard is not None:
+        guard.reset()
     started = time.perf_counter()
     first: float | None = None
     parts: list[np.ndarray] = []
-    for chunk in synthesizer.synthesize(text, lang, voice):
-        if first is None:
-            first = time.perf_counter() - started
-        parts.append(resample(chunk, OUT_RATE).samples)
+    fallback = False
+    try:
+        for chunk in synthesizer.synthesize(text, lang, voice):
+            if first is None:
+                first = time.perf_counter() - started
+            parts.append(resample(chunk, OUT_RATE).samples)
+    except TtsRunawayError:
+        fallback = True
     total = time.perf_counter() - started
-    samples = np.concatenate(parts) if parts else np.zeros(0, dtype=np.float32)
-    return Audio(samples.astype(np.float32), OUT_RATE), first, total
+    samples = np.concatenate(parts) if parts and not fallback else np.zeros(0, dtype=np.float32)
+    return Spoken(
+        audio=Audio(samples.astype(np.float32), OUT_RATE),
+        first_s=None if fallback else first,
+        total_s=total,
+        fallback=fallback,
+        checks=tuple(guard.checks) if guard is not None else (),
+    )
 
 
 def run_turn(
@@ -132,13 +160,15 @@ def run_turn(
     )
     intent_s = time.perf_counter() - t1
     question, reply = reply_for(intent, questions, lang, verbalize=cascade.verbalize)
-    out, first, total = speak(cascade.synthesizer, reply, lang, cascade.voice)
+    spoken = speak(cascade.synthesizer, reply, lang, cascade.voice)
     timings = Timings(
         endpoint_wait_s=segment.endpoint_wait_s,
         asr_s=round(asr_s, 4),
         intent_s=round(intent_s, 4),
-        tts_first_s=None if first is None else round(first, 4),
-        tts_total_s=round(total, 4),
-        output_s=round(out.seconds, 3),
+        tts_first_s=None if spoken.first_s is None else round(spoken.first_s, 4),
+        tts_total_s=round(spoken.total_s, 4),
+        output_s=round(spoken.audio.seconds, 3),
     )
-    return TurnResult(transcript, intent, question, reply, out, segment, timings)
+    return TurnResult(
+        transcript, intent, question, reply, spoken.audio, segment, timings, spoken.fallback
+    )

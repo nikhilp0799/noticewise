@@ -11,7 +11,12 @@ import numpy as np
 from noticewise.speech.asr import MlxAudioRecognizer, Recognizer
 from noticewise.speech.audio import rms
 from noticewise.speech.config import SpeechConfig
-from noticewise.speech.e2e import AudioAnswerer, ToneAnswerer, VoxtralAnswerer
+from noticewise.speech.e2e import (
+    AudioAnswerer,
+    ToneAnswerer,
+    VoxtralWorkerAnswerer,
+    voxtral_command,
+)
 from noticewise.speech.evals.run import Toolkit
 from noticewise.speech.fake import ToneRecognizer, ToneSynthesizer
 from noticewise.speech.intent import IntentModel, KeywordIntent, LlmIntent
@@ -113,11 +118,20 @@ class RealToolkit:  # pragma: no cover - needs Apple silicon and downloaded weig
         return t
 
     def answerer(self, key: str) -> AudioAnswerer:
+        """The end-to-end model, in its worker (converted weights when present)."""
+        model = self.cfg.model(key)
         weights = converted_weights(self.cfg, key, self.root)
+        source, revision = (
+            (str(weights), None) if weights.is_dir() else (model.repo, model.revision)
+        )
+        worker = self.cfg.e2e.worker
         a: AudioAnswerer = self._get(
             f"e2e:{key}",
-            lambda: VoxtralAnswerer(
-                key, self.cfg.model(key), weights if weights.is_dir() else None
+            lambda: VoxtralWorkerAnswerer(
+                key,
+                voxtral_command(worker.python, source, revision),
+                startup_timeout_s=worker.startup_timeout_s,
+                request_timeout_s=worker.request_timeout_s,
             ),
         )
         return a
@@ -129,6 +143,9 @@ class RealToolkit:  # pragma: no cover - needs Apple silicon and downloaded weig
         return m.model_id
 
     def release(self) -> None:
+        for loaded in self.loaded.values():
+            if isinstance(loaded, VoxtralWorkerAnswerer):
+                loaded.close()
         self.loaded.clear()
         gc.collect()
         try:

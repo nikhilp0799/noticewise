@@ -354,7 +354,42 @@ def _exif_bytes() -> bytes:
 
 
 def _icc() -> bytes:
-    return ImageCms.ImageCmsProfile(ImageCms.createProfile("sRGB")).tobytes()
+    """An sRGB profile with a fixed creation date.
+
+    LittleCMS stamps the current time into the header (bytes 24-35), so without this the
+    input bytes, and with them the photo id drawn on the overlay, changed every second.
+    The profile ID (bytes 84-99) is zero, meaning not computed, so the edit keeps it valid.
+    """
+    data = bytearray(ImageCms.ImageCmsProfile(ImageCms.createProfile("sRGB")).tobytes())
+    data[24:36] = bytes.fromhex("07ea00010001000000000000")  # 2026-01-01 00:00:00
+    return bytes(data)
+
+
+JPEG_SOI, JPEG_EOI, JPEG_SOS = 0xD8, 0xD9, 0xDA
+# What a pixels-only baseline JPEG header may hold: JFIF (APP0), quantisation and Huffman
+# tables, frame header, restart interval, scan header. Any APP1-APP15 (EXIF, XMP, ICC, ...) or COM
+# segment is metadata.
+PIXELS_ONLY_MARKERS = frozenset({0xE0, 0xDB, 0xC4, 0xC0, 0xC2, 0xDD, JPEG_SOS})
+
+
+def _jpeg_header(data: bytes) -> list[tuple[int, bytes]]:
+    """The marker segments before the scan data, as (marker, payload).
+
+    Metadata lives only in these segments. The entropy-coded scan after SOS is image data,
+    where any short byte string (such as b"GPS") turns up by chance, so a check must not
+    search it.
+    """
+    assert data[:2] == bytes([0xFF, JPEG_SOI]), "not a JPEG"
+    segments: list[tuple[int, bytes]] = []
+    i = 2
+    while True:
+        assert data[i] == 0xFF, f"bad marker at byte {i}"
+        marker = data[i + 1]
+        length = int.from_bytes(data[i + 2 : i + 4], "big")
+        segments.append((marker, data[i + 4 : i + 2 + length]))
+        i += 2 + length
+        if marker == JPEG_SOS:
+            return segments
 
 
 def _sideways(img: np.ndarray) -> Image.Image:
@@ -388,6 +423,8 @@ def test_all_metadata_is_stripped_and_orientation_applied(
     assert b"Exif" in files["phone.jpg"]
     assert b"eXIf" in files["phone.png"]
     assert b"Exif" in files["phone.heic"]
+    # ... and the header reader sees it: EXIF and XMP in APP1, ICC in APP2
+    assert {0xE1, 0xE2} <= {m for m, _ in _jpeg_header(files["phone.jpg"])}
     result = run_ingest({"flat_daylight": list(files.items())})
     assert len(result.records) == 3
     for record in result.records:
@@ -396,8 +433,14 @@ def test_all_metadata_is_stripped_and_orientation_applied(
         assert (record.image.height, record.image.width) == sim.shape[:2]  # upright again
         for path in (result.out / record.image.path, result.out / "overlays" / record.image.path):
             data = path.read_bytes()
+            assert data.endswith(bytes([0xFF, JPEG_EOI])), (path.name, "data after the image")
+            header = _jpeg_header(data)
+            extra = {hex(m) for m, _ in header} - {hex(m) for m in PIXELS_ONLY_MARKERS}
+            assert not extra, (path.name, extra)
+            assert [p[:5] for m, p in header if m == 0xE0] == [b"JFIF\x00"], path.name
+            head = b"".join(p for _, p in header)
             for marker in METADATA_MARKERS:
-                assert marker not in data, (path.name, marker)
+                assert marker not in head, (path.name, marker)
             with Image.open(path) as im:
                 assert len(im.getexif()) == 0
                 assert not {"icc_profile", "exif", "xmp"} & set(im.info)

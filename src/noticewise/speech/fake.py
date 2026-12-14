@@ -15,7 +15,7 @@ from __future__ import annotations
 
 import hashlib
 import random
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from typing import Final
 
 import numpy as np
@@ -34,6 +34,7 @@ GAP_S: Final = 0.05
 MIN_PEAK: Final = 0.1  # of a full-scale tone's bin magnitude
 ALIGN: Final = 0.95
 SWAP_WORDS: Final = ("the", "a", "of", "uh", "and", "de", "el", "la")
+RUNAWAY_REPEATS: Final = 6
 
 
 def _seed(*parts: object) -> int:
@@ -101,15 +102,35 @@ def decode(audio: Audio) -> str:
 
 
 class ToneSynthesizer:
-    """The fake TTS: one tone-coded chunk per sentence, with a short gap between."""
+    """The fake TTS: one tone-coded chunk per sentence, with a short gap between.
+
+    ``runaway(sentence, seed)`` makes it run away like a sampling TTS can: the sentence is
+    coded ``RUNAWAY_REPEATS`` times over (more words than the text). ``max_seconds`` cuts
+    the output, as a real model's token cap does.
+    """
 
     name = "tone_tts"
     rate = OUT_RATE
 
-    def synthesize(self, text: str, lang: Lang, voice: str | None = None) -> Iterator[Audio]:
+    def __init__(self, runaway: Callable[[str, int | None], bool] | None = None) -> None:
+        self.runaway = runaway
+
+    def synthesize(
+        self,
+        text: str,
+        lang: Lang,
+        voice: str | None = None,
+        *,
+        max_seconds: float | None = None,
+        seed: int | None = None,
+    ) -> Iterator[Audio]:
         del lang, voice
         for sentence in split_sentences(text):
-            yield encode(sentence).concat(Audio.silence(GAP_S, OUT_RATE))
+            repeats = RUNAWAY_REPEATS if self.runaway and self.runaway(sentence, seed) else 1
+            audio = encode(" ".join([sentence] * repeats)).concat(Audio.silence(GAP_S, OUT_RATE))
+            if max_seconds is not None:
+                audio = Audio(audio.samples[: round(max_seconds * audio.rate)], audio.rate)
+            yield audio
 
 
 class ToneRecognizer:

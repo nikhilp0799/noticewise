@@ -38,7 +38,10 @@ def test_the_repo_config_loads() -> None:
     assert cfg.languages == ("en", "es")
     assert cfg.judge_for("whisper_turbo") == "parakeet_v3"
     assert cfg.judge_for("parakeet_v3") == "whisper_turbo"
-    assert not cfg.models["kokoro"].enabled
+    assert "kokoro" not in cfg.models  # dropped: GPL espeak-ng, and no shim (decision 1)
+    assert all(m.enabled for m in cfg.models.values())
+    assert cfg.models["qwen3_tts"].tokens_per_second == 12.5
+    assert cfg.tts_guard.retries == 1
     assert cfg.models["qwen3_asr_1_7b"].generate_options("es") == {"language": "Spanish"}
     assert cfg.models["omnivoice"].generate_options("en", "male adult") == {
         "instruct": "male adult"
@@ -52,7 +55,10 @@ def test_the_repo_config_loads() -> None:
     [
         (lambda r: r.update(languages=["en", "ht"]), "no verbaliser or ITN"),
         (lambda r: r["models"]["parakeet_v3"].update(languages=["en"]), "does not cover"),
-        (lambda r: r["cascade"].update(tts="kokoro"), "disabled"),
+        (
+            lambda r: r["models"]["qwen3_tts"].update(enabled=False, disabled_reason="test"),
+            "disabled",
+        ),
         (lambda r: r["cascade"].update(tts="nope"), "not declared"),
         (lambda r: r["cascade"].update(tts="whisper_turbo"), "used as tts"),
         (
@@ -61,7 +67,10 @@ def test_the_repo_config_loads() -> None:
         ),
         (lambda r: r["cascade"].update(base={"asr": "whisper_turbo"}), "exactly the stage knobs"),
         (lambda r: r["cascade"]["base"].update(asr="parakeet_v3"), "first value"),
-        (lambda r: r["models"]["kokoro"].pop("disabled_reason"), "disabled_reason"),
+        (lambda r: r["models"]["qwen3_tts"].update(enabled=False), "disabled_reason"),
+        (lambda r: r["tts_guard"].update(ratio_grid=[2.0, 1.5]), "ascend"),
+        (lambda r: r["tts_guard"].update(ratio_grid=[1.0, 2.0]), "above 1"),
+        (lambda r: r.update(comparison_tts=["kokoro"]), "Extra inputs"),
         (lambda r: r["question_templates_es"].pop("premium"), "Spanish question templates"),
     ],
 )
@@ -90,8 +99,16 @@ def test_loader_errors(tmp_path: Path) -> None:
 def test_cli_check_say_and_errors(tmp_path: Path) -> None:
     out = runner.invoke(app, ["speech", "check"])
     assert out.exit_code == 0, out.output
-    assert "kokoro" in out.output
-    assert "excluded" in out.output
+    assert "qwen3_tts" in out.output
+    assert "kokoro" not in out.output
+    raw = raw_config()
+    raw["models"]["qwen3_asr_0_6b"].update(enabled=False, disabled_reason="too slow here")
+    raw["cascade"]["size_points"] = ["whisper_turbo_4bit"]
+    edited = tmp_path / "speech.yaml"
+    edited.write_text(yaml.safe_dump(raw, allow_unicode=True), encoding="utf-8")
+    out = runner.invoke(app, ["speech", "check", "--config", str(edited)])
+    assert out.exit_code == 0, out.output
+    assert "excluded (too slow here)" in out.output
     said = runner.invoke(app, ["speech", "say", "2026-07-09", "--kind", "date", "--lang", "es"])
     assert said.exit_code == 0
     assert "jueves nueve de julio" in said.output

@@ -8,7 +8,10 @@ Client events: ``session.start``, ``audio.in`` (16 kHz PCM16 frames), ``turn.end
 and audio track would.
 
 States: ``idle -> listening -> thinking -> speaking -> idle``. ``barge_in`` while speaking
-drops the rest of the reply and goes back to listening.
+drops the rest of the reply and goes back to listening. If the TTS runs away on every
+attempt (``tts.GuardedSynthesizer``), the audio stops, an ``error`` with code
+``tts_fallback`` says the answer is shown as text (``answer.text`` already carries it), and
+``turn.done`` records ``tts_fallback``.
 
 **Only a final transcript reaches the intent step.** Partial transcripts re-decode the
 growing buffer every ``partial_every_s`` and report the prefix two passes agree on
@@ -33,12 +36,13 @@ from noticewise.speech.cascade import reply_for
 from noticewise.speech.intent import IntentModel
 from noticewise.speech.numbers import Lang
 from noticewise.speech.schema import FRAME_MS, IN_RATE, OUT_RATE, UNCLEAR, Audio, Intent
-from noticewise.speech.tts import Synthesizer
+from noticewise.speech.tts import Synthesizer, TtsRunawayError
 from noticewise.speech.vad import TurnDetector
 
 State = Literal["idle", "listening", "thinking", "speaking"]
 PARTIAL_EVERY_S: Final = 0.5
 PAD_S: Final = 0.2
+TTS_FALLBACK: Final = "tts_fallback"
 
 
 # ------------------------------------------------------------------------- events
@@ -258,14 +262,19 @@ class Session:
 
     async def _speak(self, reply: str, timings: dict[str, Any], qtype: str, started: float) -> None:
         self._turn = (timings, qtype)
-        for chunk in self.synthesizer.synthesize(reply, self.lang, self.voice):
-            if timings.get("first_audio_ms") is None:
-                timings["first_audio_ms"] = round(
-                    (time.perf_counter() - started) * 1000 + timings["endpoint_ms"]
-                )
-            self._seq += 1
-            await self._emit(AudioOut(self._seq, to_pcm16(resample(chunk, OUT_RATE))))
-            await asyncio.sleep(0)  # let a barge_in through between chunks
+        try:
+            for chunk in self.synthesizer.synthesize(reply, self.lang, self.voice):
+                if timings.get("first_audio_ms") is None:
+                    timings["first_audio_ms"] = round(
+                        (time.perf_counter() - started) * 1000 + timings["endpoint_ms"]
+                    )
+                self._seq += 1
+                await self._emit(AudioOut(self._seq, to_pcm16(resample(chunk, OUT_RATE))))
+                await asyncio.sleep(0)  # let a barge_in through between chunks
+        except TtsRunawayError as exc:
+            # The reply already went out as answer.text: the client shows it instead.
+            timings["tts_fallback"] = True
+            await self._emit(ErrorMsg(TTS_FALLBACK, f"{exc}; the answer is shown as text"))
         self._turn = None
         await self._emit(TurnDone(dict(timings), qtype))
         self._set("idle")

@@ -1,8 +1,9 @@
 # Step 4 — Speech in and out (plan)
 
-- **Status:** accepted with changes (2026-12-13); code, tests and fakes built. No speech
-  model has been downloaded or run yet: model runs wait for the photo shoot and the Step 3
-  test campaign.
+- **Status:** accepted with changes (2026-12-13); code, tests and fakes built; review
+  decisions of 2026-12-14 built (below). No evaluation has run on a real model: model runs
+  wait for the photo shoot and the Step 3 test campaign. Two short smoke runs only (the
+  adapters on 2026-12-13, the Voxtral worker environment on 2026-12-14).
 - **Goal:** measure how well local speech models let a person *ask* about a notice and
   *hear* the answer, with dates, amounts and case numbers measured on their own, because
   a misheard deadline matters more than any other word.
@@ -30,7 +31,8 @@
      licensed speech-to-speech model with Spanish speech output fits 16 GB. Section 3 has
      the table.
 2. **TTS:** Qwen3-TTS-0.6B for both languages; Kokoro for English only, as a comparison
-   row. No espeak-ng or other GPL dependency anywhere, enforced by a licence test.
+   row (dropped on review, 2026-12-14). No espeak-ng or other GPL dependency anywhere,
+   enforced by a licence test.
 3. **Recordings:** at least 4 consenting speakers per language (2 val, 2 test), with a
    plain-language consent form ([../recording_consent.md](../recording_consent.md)) and a
    recording protocol ([../recording_script.md](../recording_script.md)). Recordings live
@@ -42,30 +44,128 @@
 
 Everything else in "Decisions to review" was accepted as recommended.
 
+## Decisions on review (2026-12-14), and what was built
+
+1. **Kokoro is dropped entirely, with no shim.** A TTS that silently skips words it cannot
+   phonemise is unacceptable when it speaks deadlines and amounts. (mlx-audio 0.6.10
+   builds Kokoro's English G2P with `misaki[en]`, which pulls GPL-3.0 `phonemizer-fork`
+   and `espeakng-loader`; a shim without espeak would skip unknown words.) Kokoro is gone
+   from `configs/speech.yaml`, the config schema (`comparison_tts`) and the report; the
+   GPL packages stay on the licence test's forbidden list.
+2. **Voxtral runs in its own environment, as a subprocess worker.** The main lock's numpy
+   is unchanged. `envs/voxtral/` is a separate uv project (Python 3.13; `mlx-audio==0.6.10`,
+   the main pin, and `mistral-common[audio]==1.13.1`; 63 packages locked in
+   `envs/voxtral/uv.lock`, every one licence-checked like the main lock). On 3.13,
+   mistral-common resolves with numpy 2.5.5, so the conflict does not arise there.
+   - `noticewise.speech.voxtral_worker` is the worker (JSON lines on stdin/stdout,
+     protocol 1: a `ready` line with versions, then `answer` requests carrying 16 kHz PCM16
+     audio as base64 plus the facts and instruction). It imports nothing from noticewise
+     and only the standard library and numpy at module level; stdout carries protocol
+     lines only (library prints go to stderr).
+   - `noticewise.speech.worker_client.WorkerProcess` is the main side, written to be
+     reused by Step 12's worker pools. It handles start-up and request timeouts, kills a
+     hung worker, reports a crash with its exit code and stderr, restarts on the next
+     request, and checks every reply's id.
+   - The boundary is tested with the same worker file run in `--fake` mode, which answers
+     with exactly what it received (sample count, rate, a SHA-256 of the PCM bytes, the
+     text fields). Crash, hang, refusal, stray stdout and bad handshakes are tested too.
+   - Smoke check (no model): `uv sync --project envs/voxtral` (551 MB, from the uv
+     cache), then the fake worker under Python 3.13 answered the main process. mlx-audio,
+     mistral-common and transformers' `VoxtralProcessor` import there. The 4-bit
+     conversion (`noticewise.speech.e2e.convert_weights`, run inside the worker
+     environment) and the model itself wait for your go.
+3. **PyMuPDF stays a reviewed exception for data tooling only.** A test fails if any
+   product package (api, workers, agents, tools, speech, serving) imports pymupdf (or
+   fitz), directly or through any noticewise module. Imports inside functions count; it
+   checks the import graph statically and again by importing every product module in a
+   clean interpreter. grandalf and pygit2 (dvc group) stay as reviewed developer-tool
+   exceptions.
+   - **The test found a real path:** `speech.answers` imported the 2C question code,
+     which imports the photo-ingest module (for `notice_fields`), which imports PyMuPDF.
+     So the cascade and the session reached PyMuPDF. Fixed: the ground-truth question
+     building moved to `noticewise.speech.data.truth`; the product side only receives
+     `NoticeQuestion` values.
+   - **Scope, a judgement call to confirm:** `speech.data` and `speech.evals` are data
+     and evaluation tooling (the speech counterparts of `noticewise.data` and
+     `noticewise.evals`, which are not on the product list). They still reach PyMuPDF
+     through the 2C question code, so the test treats them as tooling: product modules may
+     not import them, which the import closure checks.
+   - **Follow-up after the Step 3 test campaign:** move `notice_fields` (and `SECTIONS`)
+     from `data/photos/ingest.py` to `data/schema.py`. Then the 2C question code stops
+     reaching PyMuPDF and the tooling exemption can go. It waits because those files
+     are dependencies of the DVC stages, so editing them now would rebuild the dataset
+     during the campaign.
+4. **A partial parse never returns a value.** The filler-word leniency is reverted. Each
+   extractor now reads number phrases by tokens and must account for every token of a
+   phrase of its kind, or the reading is `unparseable` and carries no value. `Reading`
+   enforces this: it cannot hold both a value and an unparseable phrase. That gives a fifth
+   outcome next to correct, wrong, ambiguous and missed, reported as its own metric.
+   - Money: "613 dólares y es con 63 centavos", "1600 and 50 dollars", "613 dollars and
+     63", stray cents, a decimal comma ("613,63") and a spaced thousands group ("1 650")
+     are unparseable, never 613.00, 50.00, 63.00 or 650.00. Other words end an amount
+     phrase, so "613 dólares y vence ..." still reads 613.00.
+   - Dates: every number and month in a date phrase must belong to a valid date
+     ("December 4 20 26", "February 30, 2026" and "May 2026" are unparseable). A month name
+     without a number ("you may") is no date phrase.
+   - Ids: every digit group must be in the id run ("W M R N 1807 and 1659" is never 1659).
+     Letters written against the digits ("WMRN18071659", "WMRN-18071659") now join the
+     run; before, "WMRN18071659" read as 18071659, another partial parse found while doing
+     this.
+   - Phones: all digits must make one number.
+   - **The round-trip judge is strict.** Words the TTS added inside a value make the value
+     unparseable. For verbalised answers, every extra word a judge hears is also counted
+     (`extra_words`, insertions against the text the TTS was given, on plain words: a
+     judge writing "2026" gives fewer words, never more). An answer survives only if both
+     judges heard the true value and they did not both hear extra words. One judge's
+     insertion alone may be that judge's error. Extra words are reported per language.
+5. **TTS runaway guard.** `GuardedSynthesizer` checks each sentence against `ratio x
+   characters x seconds per character` (with a 2 s floor). It caps generation at 1.25
+   times that limit (Qwen3-TTS `max_tokens` at 12.5 tokens per second), retries once
+   with another seed, then raises `TtsRunawayError`. The cascade turn and the session
+   then deliver the answer as text: the session emits `error` with code `tts_fallback`
+   after `answer.text`, and `turn.done` records it.
+   - Calibrated on val: the val round trip runs unguarded. Seconds per character is the
+     per-language median over all val sentences. The ratio is the smallest of the grid
+     (`tts_guard.ratio_grid`) that rejects at most 1 % of the sentences of answers that
+     survived both judges. Both are written to the frozen block. The table records how
+     many sentences of failed answers each ratio would have caught.
+   - Counted per language on test: runaways (a first attempt over the limit), fallbacks to
+     text, extra words and unparseable values.
+   - Seeds are now fixed (0, then 1 for the retry), so TTS output is reproducible; cached
+     outputs are keyed by the guard's limits.
+6. **The flaky photo test had two causes, both fixed in the test, no retries.**
+   - **Not deterministic:** `ImageCms.createProfile("sRGB")` stamps the current time
+     into the ICC header. So the input bytes, the photo id, and the id drawn on the overlay
+     changed every second, and so did the overlay's JPEG bytes.
+   - **Wrong check:** the test searched the *whole* output file for metadata markers,
+     including the 3-byte `b"GPS"`. In entropy-coded JPEG data any 3-byte string turns up
+     by chance (here about 1 run in 5).
+   - **Fix:** the profile's date is pinned, and the metadata check now reads the JPEG
+     marker segments before the scan data. Only JFIF, tables, the frame and scan headers
+     and a restart interval are allowed; APP1-APP15 and COM are refused. It also confirms
+     the input really carried APP1 and APP2, and that nothing follows the end-of-image
+     marker. Ten runs in a row passed.
+
 ## Implementation notes (2026-12-13)
 
 What the build found, and where it departs from the plan:
 
-- **Kokoro cannot be a comparison row without GPL.** mlx-audio 0.6.10 builds Kokoro's
-  English phonemiser with `misaki` and imports `misaki.espeak` for it unconditionally;
-  `misaki[en]` pulls `phonemizer-fork` (GPL-3.0) and `espeakng-loader` (espeak-ng,
-  GPL-3.0). So Kokoro is declared in `configs/speech.yaml` with `enabled: false` and the
-  reason, and is not installed. Running it would need a decision from you (for example, a
-  shim that disables the espeak fallback, at the cost of skipping unknown words).
-- **Voxtral-Mini-3B has a dependency conflict.** Its processor (transformers) needs
-  `mistral-common`, which caps numpy below 2.4 on Python 3.12; the lock has numpy 2.5.5.
-  Downgrading numpy before the Step 3 test run is not safe, so `mistral-common` is not
-  installed yet and the adapter is untested against weights. Options when model runs
-  start: run the end-to-end design under Python 3.13 (no cap there), or pin numpy below 2.4
-  after the Step 3 test campaign and re-check Step 3's cache keys. Its 4-bit conversion
-  (`quantize_bits: 4`, about 10 GB of downloads) also waits.
+- **Kokoro cannot be a comparison row without GPL** (dropped on review, decision 1 above).
+  mlx-audio 0.6.10 builds Kokoro's English phonemiser with `misaki` and imports
+  `misaki.espeak` for it unconditionally; `misaki[en]` pulls `phonemizer-fork` (GPL-3.0)
+  and `espeakng-loader` (espeak-ng, GPL-3.0).
+- **Voxtral-Mini-3B had a dependency conflict** (solved on review, decision 2 above). Its
+  processor (transformers) needs `mistral-common`, which caps numpy below 2.4 on Python
+  3.12; the main lock has numpy 2.5.5. It now runs in its own Python 3.13 environment. Its
+  4-bit conversion (`quantize_bits: 4`, about 10 GB of downloads) waits for your go.
 - **Existing GPL packages in the lock.** The licence test (`tests/test_licences.py`,
   inventory in `configs/licences.yaml`) found three GPL-family packages that predate Step 4:
   **PyMuPDF** (AGPL-3.0; the data extra since Step 2A, also the Step 3 oracle text) and,
   through the `dvc` developer tool group only, **grandalf** (GPL-2.0) and **pygit2**
-  (GPL-2.0 with a linking exception). They are recorded as reviewed exceptions; any new GPL
-  package fails the test. Whether to replace PyMuPDF is your decision. LGPL packages are
-  allowed (`num2words` is not used; `pyphen` is tri-licensed).
+  (GPL-2.0 with a linking exception). They are recorded as reviewed exceptions (decided on
+  review: decision 3 above); any new GPL package fails the test. LGPL packages are allowed
+  (`num2words` is not used; `pyphen` is tri-licensed; the Voxtral environment's `pycountry`
+  and `soxr` are LGPL).
 - **WER is our own** word and character edit distance on ITN-normalised text, not jiwer:
   about 20 lines, tested, and one dependency fewer.
 - **Shared code is imported, not moved.** The bootstrap interval, report helpers, ledger
@@ -94,9 +194,9 @@ What the build found, and where it departs from the plan:
   each language). Loading took 2, 7 and 19 s. Three values came back exactly through TTS
   and ASR. The Spanish amount did not: Qwen3-TTS produced 23 s of audio for a 5-second
   sentence and Whisper heard "613 dólares y es con 63 centavos", which the extractor first
-  read as 613.00 (a wrong value). The extractor now allows up to two filler words before
-  the cents; the long Spanish TTS output is a real-model observation to check on val. No
-  evaluation numbers come from this run.
+  read as 613.00 (a wrong value). A filler-word leniency added then was reverted on review:
+  that reading is now unparseable (decision 4 above), and runaway TTS output is guarded
+  and counted (decision 5). No evaluation numbers come from this run.
 - **The session closes every turn.** A barge-in before the first audio chunk still emits
   `turn.done` with `barged_in: true`.
 
@@ -113,7 +213,7 @@ text model and TTS loaded together, or every turn pays the load time. Budget: ab
 | VAD | Silero VAD (MLX port) | < 10 MB |
 | ASR | Whisper large-v3-turbo fp16 / 4-bit | 1.6 / 0.46 GB |
 | text model | Qwen3-4B-Instruct-2507 4-bit (the Step 3 model) | 2.3 GB |
-| TTS | Kokoro-82M / Qwen3-TTS-0.6B 4-bit | 0.4 / 1.7 GB |
+| TTS | Qwen3-TTS-0.6B 4-bit (Kokoro-82M dropped, 2026-12-14) | 1.7 GB |
 
 **One runtime: mlx-audio.** Version 0.6.10 is already installed (mlx-vlm depends on it) and
 covers every piece: Silero VAD, smart-turn end-of-turn detection, Whisper, Parakeet,
@@ -135,7 +235,7 @@ it in the `models` extra. Not used:
 | ASR, streaming | `mistralai/Voxtral-Mini-4B-Realtime-2602` (4-bit) | Apache-2.0 | 3.1 GB | 13, en + es |
 | VAD | Silero VAD (`mlx-community/silero-vad`) | MIT | < 10 MB | any |
 | end of turn | `pipecat-ai/smart-turn-v3` (`mlx-community/smart-turn-v3`) | BSD-2-Clause | 30 MB | en + es among 23 |
-| TTS | `hexgrad/Kokoro-82M` | Apache-2.0 | 0.4 GB | en; es needs espeak-ng (GPL-3.0, decision 3) |
+| TTS | `hexgrad/Kokoro-82M` (dropped 2026-12-14: needs GPL espeak-ng even for English in mlx-audio) | Apache-2.0 | 0.4 GB | en; es needs espeak-ng (GPL-3.0, decision 3) |
 | TTS | `Qwen/Qwen3-TTS-12Hz-0.6B` (4-bit) | Apache-2.0 | 1.7 GB | 10 incl. en + es |
 | TTS | `k2-fsa` OmniVoice (`mlx-community/OmniVoice-4bit`) | Apache-2.0 | 1.1 GB | multilingual |
 | — excluded | Piper (`piper-tts` 1.9.1) | **GPL-3.0** since the move to OHF-Voice | | |
@@ -478,14 +578,18 @@ src/noticewise/speech/schema.py      Audio, AudioChunk, Transcript, events
 src/noticewise/speech/audio.py       PCM I/O, resampling, SNR mixing
 src/noticewise/speech/vad.py         Silero + end-of-turn rules
 src/noticewise/speech/asr.py         recognizer adapters (mlx-audio) and the fake
-src/noticewise/speech/tts.py         synthesizer adapters and the fake
+src/noticewise/speech/tts.py         synthesizer adapters, the runaway guard
 src/noticewise/speech/itn.py         spoken -> written (en, es)
 src/noticewise/speech/verbalize.py   written -> spoken (en, es)
 src/noticewise/speech/intent.py      transcript -> question type (Qwen3-4B, JSON schema)
 src/noticewise/speech/cascade.py     the cascade turn
-src/noticewise/speech/e2e.py         the end-to-end adapter
+src/noticewise/speech/e2e.py         the end-to-end adapter (main side of the worker)
+src/noticewise/speech/voxtral_worker.py  the Voxtral worker (runs in envs/voxtral)
+src/noticewise/speech/worker_client.py   JSON-lines subprocess client (reusable, Step 12)
+envs/voxtral/                        the worker's own pinned Python 3.13 environment
 src/noticewise/speech/session.py     streaming session state machine
-src/noticewise/speech/data/          public sets, noise, scripts, ingest, mixing, splits
+src/noticewise/speech/data/          public sets, noise, scripts, ingest, mixing, splits,
+                                     ground-truth questions (truth.py; data tooling)
 src/noticewise/speech/evals/         scoring, selection, freeze/ledger, latency, report
 typings/                             stubs for the mlx-audio functions used
 tests/speech/
@@ -513,7 +617,16 @@ Selection, bootstrap, freeze and ledger code is shared with Step 3 by moving it 
   byte-identical.
 - **Freeze:** a test run is refused when the config or scorer changed; second runs need a
   reason.
-- **Packaging:** mlx-audio carries the macOS marker; no GPL package in the lock file.
+- **Packaging:** mlx-audio carries the macOS marker; no GPL package in either lock file;
+  no product package imports PyMuPDF (statically, through any noticewise module, and at
+  run time).
+- **Strict numbers:** every amount, date, id and phone phrase not read whole is
+  unparseable and carries no value; the round-trip judge counts extra words.
+- **TTS guard:** a runaway sentence is retried with another seed, then the answer falls
+  back to text (cascade turn and session); calibration on val; counts per language.
+- **Worker boundary:** the Voxtral worker in `--fake` mode echoes what it received, so the
+  audio and JSON crossing the process boundary are checked byte for byte; crashes, hangs,
+  refusals and bad handshakes are tested.
 
 ## Run budget (estimated; measured numbers will replace these)
 
@@ -534,7 +647,8 @@ Selection, bootstrap, freeze and ledger code is shared with Step 3 by moving it 
       rows labelled and never pooled.
 - [ ] Entity accuracy and wrong entities passed on reported on their own, with the
       verbaliser ablation.
-- [ ] TTS round trip for every answer type in both languages.
+- [ ] TTS round trip for every answer type in both languages, with extra words, runaways
+      and fallbacks to text counted per language.
 - [ ] Time to first audio, real-time factor and peak memory from cool-start runs.
 - [ ] One frozen test run in the ledger; the streaming session implemented in-process with
       the event schema documented.

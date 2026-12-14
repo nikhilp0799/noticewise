@@ -9,7 +9,11 @@ rescore never reruns a model.
 - ``add_cascade_answers``: intent on each question transcript, the reply from ground truth,
   and the reply scored (``score_answer``).
 - ``run_e2e``: the end-to-end model on each question condition, its text scored the same way.
-- ``run_roundtrip``: answer texts through the TTS and two ASR judges, each scored.
+- ``run_roundtrip``: answer texts through the guarded TTS and two ASR judges, each scored.
+  The judges are strict: a value with words the TTS added inside its number phrase is
+  ``unparseable``, and for verbalised answers every extra word a judge hears is counted
+  (``TripRow.extra_words``); an answer survives only if both judges heard the true value,
+  they did not both hear extra words, and the TTS did not fall back to text.
 """
 
 from __future__ import annotations
@@ -24,27 +28,26 @@ import numpy as np
 
 from noticewise.data.schema import Notice
 from noticewise.evals.cache import JsonCache
-from noticewise.speech.answers import (
-    NoticeQuestion,
-    documents_of,
-    facts_text,
-    find_question,
-    notice_questions,
-    spoken_answer,
-)
+from noticewise.speech.answers import NoticeQuestion, find_question, spoken_answer
 from noticewise.speech.asr import Recognizer
 from noticewise.speech.audio import read_wav, write_wav
-from noticewise.speech.cascade import reply_for, speak
+from noticewise.speech.cascade import Spoken, reply_for, speak
 from noticewise.speech.config import SpeechConfig
 from noticewise.speech.data.build import load_condition
 from noticewise.speech.data.corpus import Condition, NoiseFile, Utterance
+from noticewise.speech.data.truth import documents_of, facts_text, notice_questions
 from noticewise.speech.e2e import AudioAnswerer
-from noticewise.speech.evals.score import error_counts, score_answer
+from noticewise.speech.evals.score import error_counts, extra_words, score_answer
 from noticewise.speech.intent import IntentModel
 from noticewise.speech.itn import score_entity
 from noticewise.speech.numbers import Lang, as_lang
 from noticewise.speech.schema import IN_RATE, UNCLEAR, Audio, Intent, Transcript, Word
-from noticewise.speech.tts import Synthesizer
+from noticewise.speech.tts import (
+    GuardedSynthesizer,
+    RunawayLimits,
+    SentenceCheck,
+    Synthesizer,
+)
 from noticewise.speech.vad import SpeechDetector, TurnDetector, TurnModel, first_turn
 from noticewise.vision.runtime import runtime_versions
 
@@ -121,7 +124,13 @@ class Row:
 
 @dataclass
 class TripRow:
-    """One spoken answer through the TTS and two judges."""
+    """One spoken answer through the guarded TTS and two judges.
+
+    ``extra_words``: per judge, words heard that the text did not have (verbalised answers
+    only; None otherwise). ``checks``: the guard's record of each sentence.
+    ``tts_fallback``: the TTS ran away on every attempt, so the answer went out as text and
+    the judges had nothing to hear.
+    """
 
     design: str
     tts: str
@@ -138,6 +147,9 @@ class TripRow:
     outcomes: tuple[str, str]
     tts_s: float | None = None
     audio_s: float = 0.0
+    extra_words: tuple[int, int] | None = None
+    checks: tuple[dict[str, Any], ...] = ()
+    tts_fallback: bool = False
     extra: dict[str, Any] = field(default_factory=dict)
 
     @property
@@ -145,8 +157,22 @@ class TripRow:
         return self.outcomes[0] == self.outcomes[1]
 
     @property
+    def extra_words_heard(self) -> bool:
+        """Both judges heard words the TTS was not given: a TTS defect, counted."""
+        return self.extra_words is not None and min(self.extra_words) > 0
+
+    @property
+    def runaway(self) -> bool:
+        """A sentence's first attempt ran over the guard's limit (retried or not)."""
+        return any(c["runaway"] for c in self.checks)
+
+    @property
     def survived(self) -> bool:
-        return self.outcomes == ("correct", "correct")
+        return (
+            self.outcomes == ("correct", "correct")
+            and not self.extra_words_heard
+            and not self.tts_fallback
+        )
 
     @property
     def dangerous(self) -> bool:
@@ -155,15 +181,22 @@ class TripRow:
 
     def to_json(self) -> dict[str, Any]:
         out = asdict(self)
-        out["agree"], out["survived"], out["dangerous"] = self.agree, self.survived, self.dangerous
+        for name in DERIVED:
+            out[name] = getattr(self, name)
         return out
 
     @classmethod
     def from_json(cls, data: dict[str, Any]) -> TripRow:
-        data = {k: v for k, v in data.items() if k not in ("agree", "survived", "dangerous")}
+        data = {k: v for k, v in data.items() if k not in DERIVED}
         for k in ("judges", "transcripts", "outcomes"):
             data[k] = tuple(data[k])
+        if data.get("extra_words") is not None:
+            data["extra_words"] = tuple(data["extra_words"])
+        data["checks"] = tuple(data.get("checks", ()))
         return cls(**data)
+
+
+DERIVED: Final = ("agree", "survived", "dangerous", "extra_words_heard", "runaway")
 
 
 def _sha(data: bytes) -> str:
@@ -476,12 +509,14 @@ def run_e2e(
 
 def tts_cached(
     cache: JsonCache,
-    synthesizer: Synthesizer,
+    synthesizer: GuardedSynthesizer,
     model_id: str,
     text: str,
     lang: Lang,
     voice: str | None,
-) -> tuple[Audio, float | None]:
+) -> Spoken:
+    """The guarded TTS output for ``text``, cached by model, text, voice and guard limits."""
+    limits = synthesizer.limits
     parts = {
         "kind": "tts",
         "model": model_id,
@@ -489,16 +524,28 @@ def tts_cached(
         "text": text,
         "lang": lang,
         "voice": voice,
+        "guard": None if limits is None else limits.key(),
     }
     key = cache.key(parts)
     wav = cache.directory / "tts" / key[:2] / f"{key}.wav"
     record = cache.get(key)
-    if record is not None and wav.is_file():
-        return read_wav(wav), record.get("tts_s")
-    audio, _, total = speak(synthesizer, text, lang, voice)
-    write_wav(wav, audio)
-    cache.put(key, {"tts_s": round(total, 4), "seconds": audio.seconds})
-    return read_wav(wav), round(total, 4)
+    if record is None or not wav.is_file():
+        spoken = speak(synthesizer, text, lang, voice)
+        write_wav(wav, spoken.audio)
+        record = {
+            "tts_s": round(spoken.total_s, 4),
+            "seconds": spoken.audio.seconds,
+            "fallback": spoken.fallback,
+            "checks": [c.to_json() for c in spoken.checks],
+        }
+        cache.put(key, record)
+    return Spoken(
+        audio=read_wav(wav),
+        first_s=None,
+        total_s=float(record["tts_s"]),
+        fallback=bool(record.get("fallback", False)),
+        checks=tuple(SentenceCheck.from_json(c) for c in record.get("checks", ())),
+    )
 
 
 def answer_texts(
@@ -533,20 +580,31 @@ def run_roundtrip(
     items: Sequence[tuple[str, NoticeQuestion, Lang, str]],
     split: str,
     verbalized: bool,
+    limits: RunawayLimits | None = None,
     voice_of: Callable[[Lang], str | None] = lambda _: None,
 ) -> list[TripRow]:
-    synthesizer = toolkit.synthesizer(tts_key)
+    """Each answer text through the TTS behind the runaway guard (``limits`` None: measure
+    only, as on val before calibration), then both judges."""
+    synthesizer = GuardedSynthesizer(toolkit.synthesizer(tts_key), limits)
     tts_id = toolkit.model_ids(tts_key)
     recognizers = [toolkit.recognizer(j, False) for j in judges]
     judge_ids = [toolkit.model_ids(j) for j in judges]
     rows = []
     for nid, q, lang, text in items:
-        audio, tts_s = tts_cached(cache, synthesizer, tts_id, text, lang, voice_of(lang))
-        heard = [
-            transcribe_cached(cache, rec, jid, audio, lang, {"judge": True})[0].text
-            for rec, jid in zip(recognizers, judge_ids, strict=True)
-        ]
+        spoken = tts_cached(cache, synthesizer, tts_id, text, lang, voice_of(lang))
+        if spoken.fallback:
+            heard = ["", ""]
+        else:
+            heard = [
+                transcribe_cached(cache, rec, jid, spoken.audio, lang, {"judge": True})[0].text
+                for rec, jid in zip(recognizers, judge_ids, strict=True)
+            ]
         outcomes = tuple(score_answer(q, h, lang).outcome for h in heard)
+        extra = (
+            (extra_words(text, heard[0]), extra_words(text, heard[1]))
+            if verbalized and not spoken.fallback
+            else None
+        )
         rows.append(
             TripRow(
                 design=design,
@@ -562,8 +620,11 @@ def run_roundtrip(
                 judges=judges,
                 transcripts=(heard[0], heard[1]),
                 outcomes=(outcomes[0], outcomes[1]),
-                tts_s=tts_s,
-                audio_s=round(audio.seconds, 3),
+                tts_s=round(spoken.total_s, 4),
+                audio_s=round(spoken.audio.seconds, 3),
+                extra_words=extra,
+                checks=tuple(c.to_json() for c in spoken.checks),
+                tts_fallback=spoken.fallback,
             )
         )
     return rows

@@ -6,6 +6,7 @@ below the marker, written only by ``noticewise speech freeze``.
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
 from typing import Any, Final, Literal, Self
 
@@ -64,6 +65,7 @@ class SpeechModel(_Frozen):
     language_names: dict[str, str] = Field(default_factory=dict)
     voices: dict[str, tuple[str, ...]] = Field(default_factory=dict)
     word_probabilities: bool = False
+    tokens_per_second: float | None = Field(default=None, gt=0)  # a TTS codec's frame rate
     quantize_bits: int | None = None
     enabled: bool = True
     disabled_reason: str | None = None
@@ -102,7 +104,6 @@ class CascadePlan(_Frozen):
     stages: tuple[Stage, ...]
     base: dict[str, str]
     size_points: tuple[str, ...] = ()
-    comparison_tts: tuple[str, ...] = ()
 
     @field_validator("stages")
     @classmethod
@@ -117,10 +118,33 @@ class CascadePlan(_Frozen):
         return stages
 
 
+class WorkerSettings(_Frozen):
+    """A model that runs in its own environment, as a subprocess worker."""
+
+    python: Path  # the environment's interpreter
+    startup_timeout_s: float = Field(gt=0)
+    request_timeout_s: float = Field(gt=0)
+
+    @field_validator("python", mode="after")
+    @classmethod
+    def _absolute(cls, value: Path, info: ValidationInfo) -> Path:
+        """Absolute against the project root, without following symlinks: a virtual
+        environment's ``python`` is a symlink to the base interpreter, and the resolved
+        path would run outside the environment."""
+        value = value.expanduser()
+        if value.is_absolute():
+            return value
+        context = info.context if isinstance(info.context, dict) else {}
+        root = context.get(ROOT_CONTEXT_KEY)
+        base = Path(root) if root is not None else find_project_root()
+        return Path(os.path.abspath(base / value))  # noqa: PTH100 - resolve() follows symlinks
+
+
 class E2ePlan(_Frozen):
     model: str
     tts: str
     instruction: dict[str, str]
+    worker: WorkerSettings
 
 
 class Judges(_Frozen):
@@ -154,6 +178,29 @@ class Selection(_Frozen):
     sources: tuple[Literal["synthetic", "human", "public"], ...]
 
 
+class TtsGuardSettings(_Frozen):
+    """The hand-written half of the runaway guard; the calibrated half is frozen."""
+
+    ratio_grid: tuple[float, ...] = Field(min_length=1)
+    max_false_trips: float = Field(ge=0, lt=1)
+    min_limit_s: float = Field(gt=0)
+    cap_factor: float = Field(gt=1)
+    retries: int = Field(ge=0, le=3)
+
+    @field_validator("ratio_grid")
+    @classmethod
+    def _ascending(cls, grid: tuple[float, ...]) -> tuple[float, ...]:
+        if list(grid) != sorted(set(grid)) or grid[0] <= 1:
+            raise ValueError("ratio_grid must ascend, above 1")
+        return grid
+
+
+class TtsGuardCalibration(_Frozen):
+    seconds_per_char: dict[str, float]
+    ratio: float = Field(gt=1)
+    note: str = ""
+
+
 class Latency(_Frozen):
     utterances: int = Field(ge=1)
     cooldown_s: int = Field(ge=0)
@@ -166,6 +213,7 @@ class FrozenSpeech(_Frozen):
     cascade: dict[str, str]
     tau: float = Field(ge=0, lt=1)
     tau_note: str = ""
+    tts_guard: TtsGuardCalibration
 
 
 class SpeechConfig(_Frozen):
@@ -181,6 +229,7 @@ class SpeechConfig(_Frozen):
     synthetic: SyntheticSettings
     selection: Selection
     ablations: tuple[Ablation, ...]
+    tts_guard: TtsGuardSettings
     latency: Latency
     question_templates_es: dict[str, tuple[str, ...]]
     frozen: FrozenSpeech | None = None
@@ -206,8 +255,6 @@ class SpeechConfig(_Frozen):
             elif "smart_turn" in stage.values:
                 uses += [(k, "turn") for k, m in self.models.items() if m.role == "turn"]
         uses += [(k, "asr") for k in self.cascade.size_points]
-        main = {k for k, _ in uses}
-        uses += [(k, "tts") for k in self.cascade.comparison_tts]
         problems = []
         for key, role in sorted(set(uses)):
             model = self.models.get(key)
@@ -216,8 +263,6 @@ class SpeechConfig(_Frozen):
                 continue
             if model.role != role:
                 problems.append(f"{key}: used as {role} but declared {model.role}")
-            if key not in main:
-                continue  # a comparison row may be disabled or cover fewer languages
             if not model.enabled:
                 problems.append(f"{key}: disabled ({model.disabled_reason})")
             missing = [lang for lang in self.languages if not model.covers(lang)]

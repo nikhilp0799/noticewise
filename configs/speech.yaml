@@ -107,20 +107,7 @@ models:
     options: { lang_code: "{lang_name}" }
     language_names: { en: english, es: spanish }
     voices: { en: [ryan], es: [ryan] }
-  kokoro:
-    role: tts
-    repo: mlx-community/Kokoro-82M-bf16
-    revision: a71e4d38b236d968966a2002c4c895dbd12b1c3c
-    licence: Apache-2.0
-    languages: [en]
-    size_gb: 0.39
-    options: { lang_code: a }
-    voices: { en: [af_heart] }
-    # mlx-audio 0.6.10 builds Kokoro's English G2P with misaki, and imports misaki.espeak
-    # for it unconditionally; misaki[en] pulls phonemizer-fork (GPL-3.0) and espeakng-loader
-    # (espeak-ng, GPL-3.0). The no-GPL rule therefore excludes Kokoro even for English.
-    enabled: false
-    disabled_reason: needs misaki[en], which pulls GPL-3.0 phonemizer-fork and espeak-ng
+    tokens_per_second: 12.5          # the 12 Hz codec: caps a runaway's generation
   omnivoice:
     role: synth_voices               # makes the synthetic questions; never a candidate
     repo: mlx-community/OmniVoice-4bit
@@ -140,8 +127,9 @@ models:
     languages: [en, es]
     size_gb: 9.37
     # Only a bf16 MLX copy is published (9.4 GB, over the budget): it is converted to
-    # 4-bit locally before use. Its processor needs mistral-common, whose numpy cap
-    # (< 2.4 on Python 3.12) conflicts with the locked numpy 2.5.5.
+    # 4-bit locally before use. Its processor needs mistral-common, which the main
+    # environment cannot take without moving numpy, so it runs in its own environment
+    # (envs/voxtral, Python 3.13) as a subprocess worker: see e2e.worker below.
     quantize_bits: 4
 
 # The cascade: the first value of each stage is the base setting; a tie that survives
@@ -155,11 +143,19 @@ cascade:
     - { knob: end_of_turn, values: [silence_500, silence_300, silence_800, smart_turn] }
   base: { asr: whisper_turbo, end_of_turn: silence_500 }
   size_points: [qwen3_asr_0_6b, whisper_turbo_4bit]
-  comparison_tts: [kokoro]           # reported only, never selected
+  # No comparison TTS. Kokoro was dropped (2026-12-14): its English G2P in mlx-audio
+  # 0.6.10 needs misaki[en], which pulls GPL-3.0 phonemizer-fork and espeak-ng, and a shim
+  # without espeak would skip words it cannot spell out, which is unacceptable for
+  # deadlines and amounts.
 
 e2e:
   model: voxtral_mini_3b
   tts: qwen3_tts
+  # The worker's environment: uv sync --project envs/voxtral (pinned in envs/voxtral/uv.lock).
+  worker:
+    python: envs/voxtral/.venv/bin/python
+    startup_timeout_s: 900           # loading 3B weights from disk
+    request_timeout_s: 180
   instruction:
     en: >-
       You are a voice assistant helping someone understand an official letter. Answer the
@@ -205,6 +201,19 @@ selection:
 
 # Declared before any test run; run once on test, never used to choose anything.
 ablations: [verbalizer_off, silence_timeout, language_auto, whisper_4bit]
+
+# The TTS runaway guard (tts.GuardedSynthesizer). A sentence may last `ratio` times its
+# expected length (characters x the val median seconds per character of its language),
+# and never less than `min_limit_s`; over it, one retry with another seed, then the
+# answer goes out as text. The ratio is the smallest of the grid that rejects at most
+# `max_false_trips` of the val sentences both judges heard right; it and the seconds per
+# character are written to the frozen block by `noticewise speech freeze`.
+tts_guard:
+  ratio_grid: [1.5, 1.75, 2.0, 2.5, 3.0, 4.0]
+  max_false_trips: 0.01
+  min_limit_s: 2.0
+  cap_factor: 1.25                   # generation stops at 1.25 x the limit
+  retries: 1
 
 latency:
   utterances: 12

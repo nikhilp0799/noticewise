@@ -138,6 +138,24 @@ def block_selection(cfg: SpeechConfig) -> str:
             )
         )
     parts.append(f"Tau: {sel['tau']} ({sel['tau_note']}).")
+    guard = sel.get("tts_guard")
+    if guard is not None:
+        rate = ", ".join(f"{k} {v * 1000:.0f} ms" for k, v in guard["seconds_per_char"].items())
+        parts.append(
+            f"**TTS runaway guard** (val round trip): median per character {rate}; "
+            f"{guard['note']}.\n\n"
+            + table(
+                ["Ratio", "Good sentences rejected", "Failed-answer sentences caught"],
+                [
+                    [
+                        num(t["ratio"], 2),
+                        pct(t["false_trip_rate"]),
+                        f"{t['caught']} of {t['failed_sentences']}",
+                    ]
+                    for t in guard["table"]
+                ],
+            )
+        )
     return "\n\n".join(parts)
 
 
@@ -193,16 +211,17 @@ def block_entities(cfg: SpeechConfig) -> str:
     cascade = _json(cfg.paths.runs / "test" / "cascade" / "metrics.json")
     if cascade is None:
         return "Not run yet."
-    names = ("entity_accuracy", "wrong_entities_passed")
+    names = ("entity_accuracy", "wrong_entities_passed", "entity_unparseable")
+    heads = ["Entity accuracy", "Wrong entities passed", "Unparseable (no value)", "n"]
     return (
         "**By kind**\n\n"
         + table(
-            ["Language / kind / source", "Entity accuracy", "Wrong entities passed", "n"],
+            ["Language / kind / source", *heads],
             _metric_rows(cascade["entities_by_kind"], names),
         )
         + "\n\n**By spoken form**\n\n"
         + table(
-            ["Language / form", "Entity accuracy", "Wrong entities passed", "n"],
+            ["Language / form", *heads],
             _metric_rows(cascade["entities_by_style"], names),
         )
     )
@@ -212,25 +231,56 @@ def block_roundtrip(cfg: SpeechConfig) -> str:
     trips = _json(cfg.paths.runs / "test" / "roundtrip_metrics.json")
     if trips is None:
         return "Not run yet."
+
+    def label(key: str) -> str:
+        return key.replace("True", "verbaliser on").replace("False", "verbaliser off")
+
     rows = [
         [
-            k.replace("True", "verbaliser on").replace("False", "verbaliser off"),
+            label(k),
             pct_ci(v["survival"]),
             pct_ci(v["dangerous"]),
+            pct_ci(v.get("unparseable")),
             pct_ci(v["judges_agree"]),
             num(v["survival"]["n"]),
         ]
         for k, v in trips["by_language_kind"].items()
     ]
-    return table(
+    tts_rows = [
         [
-            "Design / verbaliser / language / kind",
-            "Survived both judges",
-            "Wrong value (both judges)",
-            "Judges agree",
-            "n",
-        ],
-        rows,
+            label(k),
+            pct_ci(v.get("extra_words")),
+            pct_ci(v.get("tts_runaway")),
+            pct_ci(v.get("tts_fallback")),
+            num(v["survival"]["n"]),
+        ]
+        for k, v in trips.get("by_language", {}).items()
+    ]
+    return (
+        table(
+            [
+                "Design / verbaliser / language / kind",
+                "Survived both judges",
+                "Wrong value (both judges)",
+                "Unparseable value",
+                "Judges agree",
+                "n",
+            ],
+            rows,
+        )
+        + "\n\n**TTS defects by language** (extra words: heard by both judges, verbalised "
+        "answers only; runaway: a first attempt over the guard's limit; fallback: shown as "
+        "text after the retry ran away too)\n\n"
+        + table(
+            [
+                "Design / verbaliser / language",
+                "Extra words",
+                "TTS runaway",
+                "Fallback to text",
+                "n",
+            ],
+            tts_rows,
+        )
     )
 
 
