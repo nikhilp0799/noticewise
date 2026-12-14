@@ -1,0 +1,21 @@
+# The Voxtral-Mini-3B worker's own environment (Step 4, end-to-end design).
+#
+# Voxtral's processor needs mistral-common, which the main environment cannot take without
+# moving its numpy pin, so the model runs here, in Python 3.13, as a subprocess worker that
+# exchanges audio and JSON with the main process (noticewise.speech.voxtral_worker). The
+# worker imports nothing from noticewise. Every package of uv.lock here is licence-checked
+# by tests/test_licences.py against configs/licences.yaml, like the main lock.
+#
+# Set up (about 0.5 GB of packages, no model):  uv sync --project envs/voxtral
+[project]
+name = "noticewise-voxtral-worker"
+version = "0.1.0"
+description = "Isolated environment for the Voxtral-Mini-3B worker (Step 4 end-to-end design)"
+requires-python = "==3.13.*"
+dependencies = [
+    "mlx-audio==0.6.10",            # the same pin as the main environment's models extra
+    "mistral-common[audio]==1.13.1",
+]
+
+[tool.uv]
+package = false

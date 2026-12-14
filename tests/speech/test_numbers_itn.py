@@ -10,11 +10,15 @@ from hypothesis import given, settings
 from hypothesis import strategies as st
 
 from noticewise.speech.itn import (
+    Reading,
     SpokenDate,
     extract,
     find_amounts,
     find_dates,
+    find_ids,
+    find_phones,
     normalize_spoken,
+    read_amounts,
     score_entity,
     truth_value,
 )
@@ -29,6 +33,15 @@ from noticewise.speech.verbalize import (
     say_text,
     spoken_digits,
 )
+
+UNPARSEABLE = "unparseable"
+
+
+def heard(kind: str, text: str, lang: str) -> list[str] | str:
+    """The values read, or ``"unparseable"`` when a number phrase was not read whole."""
+    reading = extract(kind, text, as_lang(lang))  # type: ignore[arg-type]
+    return UNPARSEABLE if reading.unparseable else list(reading.values)
+
 
 # ------------------------------------------------------------------------- writing numbers
 
@@ -291,12 +304,12 @@ def test_no_digit_reaches_the_tts() -> None:
         ("2026-12-04", ["2026-12-04"]),
         ("December fourth", ["--12-04"]),
         ("Sept. 9, 2026", ["2026-09-09"]),
-        ("February thirtieth, twenty twenty-six", []),  # not a date
+        ("February thirtieth, twenty twenty-six", UNPARSEABLE),  # no such day
         ("between July 1, 2026 and July 9, 2026", ["2026-07-01", "2026-07-09"]),
     ],
 )
 def test_english_dates(text: str, expected: list[str]) -> None:
-    assert extract("date", text, "en") == expected
+    assert heard("date", text, "en") == expected
 
 
 @pytest.mark.parametrize(
@@ -314,17 +327,17 @@ def test_english_dates(text: str, expected: list[str]) -> None:
         ("cuatro de diciembre", ["--12-04"]),
         ("vence el miércoles uno de diciembre de dos mil veintisiete", ["2027-12-01"]),
         ("2026-12-04", ["2026-12-04"]),
-        ("el treinta de febrero de dos mil veintiséis", []),
+        ("el treinta de febrero de dos mil veintiséis", UNPARSEABLE),
     ],
 )
 def test_spanish_dates(text: str, expected: list[str]) -> None:
-    assert extract("date", text, "es") == expected
+    assert heard("date", text, "es") == expected
 
 
 def test_a_slash_date_means_different_days_in_english_and_spanish() -> None:
     """The reason the verbaliser exists: 07/09 is July 9 in English, 7 September in Spanish."""
-    assert extract("date", "due 07/09/2026", "en") == ["2026-07-09"]
-    assert extract("date", "vence el 07/09/2026", "es") == ["2026-09-07"]
+    assert heard("date", "due 07/09/2026", "en") == ["2026-07-09"]
+    assert heard("date", "vence el 07/09/2026", "es") == ["2026-09-07"]
     wrong = score_entity("date", "2026-07-09", "vence el 07/09/2026", "es")
     assert wrong.outcome == "wrong"
     assert wrong.passed_on_wrong
@@ -349,29 +362,113 @@ def test_a_slash_date_means_different_days_in_english_and_spanish() -> None:
         ("cien dólares", "es", ["100.00"]),
         ("cero dólares con cinco centavos", "es", ["0.05"]),
         ("1650.00", "es", ["1650.00"]),
-        # Heard from Whisper in the 2026-12-13 smoke run (filler words before the cents):
-        ("y su prima mensual es de 613 dólares y es con 63 centavos", "es", ["613.63"]),
         ("no amount here", "en", []),
     ],
 )
 def test_amounts(text: str, lang: str, expected: list[str]) -> None:
-    assert extract("money", text, as_lang(lang)) == expected
+    assert heard("money", text, as_lang(lang)) == expected
+
+
+# A partial parse never returns a value (decision 4 of the 2026-12-14 review).
+@pytest.mark.parametrize(
+    ("text", "lang"),
+    [
+        # Heard from Whisper in the 2026-12-13 smoke run: words inside the amount phrase.
+        ("y su prima mensual es de 613 dólares y es con 63 centavos", "es"),
+        ("seiscientos trece dólares y es con sesenta y tres centavos", "es"),
+        ("613 dollars and um 63 cents", "en"),
+        ("1600 and 50 dollars", "en"),  # a number left over, never 50.00
+        ("613 dollars and 63", "en"),  # cents dropped: is 63 the cents or something else?
+        ("613 dólares 63", "es"),
+        ("63 centavos", "es"),  # cents alone: no amount on these notices
+        ("613,63 dólares", "es"),  # a decimal comma: two numbers, never 63.00
+        ("1 650 dollars", "en"),  # a spaced thousands group, never 650.00
+        ("$613.63 and 20 cents", "en"),  # cents twice
+        ("613.637 dollars", "en"),  # three decimals
+        ("$613.63 and 1600 and 50 dollars", "en"),  # one good amount does not rescue a bad one
+    ],
+)
+def test_an_amount_phrase_not_read_whole_is_unparseable(text: str, lang: str) -> None:
+    assert heard("money", text, lang) == UNPARSEABLE
+    assert find_amounts(normalize_spoken(text, as_lang(lang))) == []
+    values, bad = read_amounts(normalize_spoken(text, as_lang(lang)))
+    assert bad, values
+
+
+@pytest.mark.parametrize(
+    ("text", "lang", "expected"),
+    [
+        ("Your premium is $613.63 for 3 people.", "en", ["613.63"]),
+        ("for a household of 3, the limit is $2,000.00", "en", ["2000.00"]),
+        ("613 dólares y vence el mes que viene", "es", ["613.00"]),  # "y" then other words
+        ("613 dollars 63 cents", "en", ["613.63"]),  # no "and": still every token read
+        ("$1,650 and 63 cents", "en", ["1650.63"]),
+        ("613 us dollars", "en", ["613.00"]),
+        ("$613.63 or $630.00", "en", ["613.63", "630.00"]),
+    ],
+)
+def test_amount_phrases_end_at_other_words(text: str, lang: str, expected: list[str]) -> None:
+    assert heard("money", text, lang) == expected
+
+
+@pytest.mark.parametrize(
+    ("kind", "text", "lang"),
+    [
+        ("date", "December 4 20 26", "en"),  # the year split: never --12-04
+        ("date", "December 4, 2020 6", "en"),
+        ("date", "the fourth of December, 2026 6", "en"),
+        ("date", "May 2026", "en"),  # no day
+        ("date", "el 4 de diciembre de 20 26", "es"),
+        ("date", "12 4 20 26", "en"),
+        ("id", "W M R N 1807 and 1659", "en"),  # never 1659
+        ("id", "my case number is WMRN18071659 from 12 4 2026", "en"),
+        ("phone", "207 555 0170 between 9 and 5", "en"),
+        ("phone", "call 555 0170", "en"),
+    ],
+)
+def test_other_phrases_not_read_whole_are_unparseable(kind: str, text: str, lang: str) -> None:
+    assert heard(kind, text, lang) == UNPARSEABLE
+
+
+def test_words_that_are_not_date_phrases_are_ignored() -> None:
+    assert heard("date", "You may send it by December 4, 2026.", "en") == ["2026-12-04"]
+    assert heard("date", "Proof from the last 60 days, by December 4, 2026.", "en") == [
+        "2026-12-04"
+    ]
+    assert heard("date", "in December", "en") == []
+
+
+def test_a_reading_with_a_bad_phrase_carries_no_value() -> None:
+    assert Reading.of(["613.00"], ["63 centavos"]) == Reading((), ("63 centavos",))
+    assert Reading.of(["1.00", "1.00"], []).values == ("1.00",)
+    with pytest.raises(ValueError, match="no value"):
+        Reading(("613.00",), ("63 centavos",))
+    assert find_ids("W M R N 1807 and 1659") == []
+    assert find_phones("call 555 0170") == []
+    assert find_phones("no digits") == []
+    score = score_entity("money", "613.63", "613 dólares y es con 63 centavos", "es")
+    assert score.outcome == "unparseable"
+    assert not score.passed_on_wrong
+    assert score.heard == ("63 centavos",)  # the phrase with the tokens not read
 
 
 def test_ids_and_phones() -> None:
-    assert extract("id", "My case number is WM-RN-18071659.", "en") == ["WMRN18071659"]
-    assert extract(
-        "id", "my case number is W M R N one eight oh seven one six five nine", "en"
-    ) == ["WMRN18071659"]
-    assert extract("id", "es la doble uve eme, erre ene, uno ocho cero siete", "es") == ["WMRN1807"]
-    assert extract("id", "no digits here", "en") == []
-    assert extract("phone", "call two oh seven, five five five, oh one seven oh", "en") == [
+    assert heard("id", "My case number is WM-RN-18071659.", "en") == ["WMRN18071659"]
+    # letters written against the digits are part of the id, never left behind
+    assert heard("id", "My case number is WMRN18071659.", "en") == ["WMRN18071659"]
+    assert heard("id", "Su número de caso es WMRN-18071659.", "es") == ["WMRN18071659"]
+    assert heard("id", "my case number is W M R N one eight oh seven one six five nine", "en") == [
+        "WMRN18071659"
+    ]
+    assert heard("id", "es la doble uve eme, erre ene, uno ocho cero siete", "es") == ["WMRN1807"]
+    assert heard("id", "no digits here", "en") == []
+    assert heard("phone", "call two oh seven, five five five, oh one seven oh", "en") == [
         "+12075550170"
     ]
-    assert extract(
+    assert heard(
         "phone", "llame al uno dos cero siete cinco cinco cinco cero uno siete cero", "es"
     ) == ["+12075550170"]
-    assert extract("phone", "call 555 0170", "en") == []
+    assert heard("phone", "call 555 0170", "en") == UNPARSEABLE
     assert find_amounts("") == []
     assert find_dates("nothing", "en") == []
     assert SpokenDate(None, 12, 4).iso() is None
@@ -406,7 +503,7 @@ CENTS = st.integers(min_value=0, max_value=99_999_999)
 @given(day=DAYS, lang=st.sampled_from(["en", "es"]), weekday=st.booleans())
 def test_every_date_round_trips(day: date, lang: str, weekday: bool) -> None:
     code = as_lang(lang)
-    assert extract("date", say_date(day, code, weekday=weekday), code) == [day.isoformat()]
+    assert heard("date", say_date(day, code, weekday=weekday), code) == [day.isoformat()]
 
 
 @settings(max_examples=300, deadline=None)
@@ -414,7 +511,7 @@ def test_every_date_round_trips(day: date, lang: str, weekday: bool) -> None:
 def test_every_amount_round_trips_to_the_cent(cents: int, lang: str) -> None:
     code = as_lang(lang)
     amount = (Decimal(cents) / 100).quantize(Decimal("0.01"))
-    assert extract("money", say_money(amount, code), code) == [str(amount)]
+    assert heard("money", say_money(amount, code), code) == [str(amount)]
 
 
 @settings(max_examples=200, deadline=None)
@@ -424,9 +521,7 @@ def test_every_amount_round_trips_to_the_cent(cents: int, lang: str) -> None:
 )
 def test_every_case_number_round_trips(text: str, lang: str) -> None:
     code = as_lang(lang)
-    assert extract("id", f"My case number is {say_id(text, code)}.", code) == [
-        text.replace("-", "")
-    ]
+    assert heard("id", f"My case number is {say_id(text, code)}.", code) == [text.replace("-", "")]
 
 
 @settings(max_examples=200, deadline=None)
@@ -436,7 +531,7 @@ def test_every_case_number_round_trips(text: str, lang: str) -> None:
 )
 def test_every_phone_number_round_trips(d: str, lang: str) -> None:
     code = as_lang(lang)
-    assert extract("phone", say_phone(d, code), code) == [f"+1{d}"]
+    assert heard("phone", say_phone(d, code), code) == [f"+1{d}"]
 
 
 @settings(max_examples=200, deadline=None)
@@ -462,13 +557,13 @@ def test_every_numeric_english_date_round_trips(day: date) -> None:
 
     for text, year_said in date_forms(day.isoformat(), "en").values():
         want = day.isoformat() if year_said else f"--{day.month:02d}-{day.day:02d}"
-        assert extract("date", f"I have until {text}.", "en") == [want], text
+        assert heard("date", f"I have until {text}.", "en") == [want], text
 
 
 def test_consecutive_days_never_read_the_same() -> None:
     start = date(2026, 1, 1)
     for lang in ("en", "es"):
         seen = {
-            extract("date", say_date(start + timedelta(days=i), lang), lang)[0] for i in range(366)
+            heard("date", say_date(start + timedelta(days=i), lang), lang)[0] for i in range(366)
         }  # type: ignore[arg-type]
         assert len(seen) == 366

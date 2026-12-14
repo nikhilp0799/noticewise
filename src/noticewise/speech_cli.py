@@ -122,8 +122,7 @@ def _speaker(synthesizer: Synthesizer | None) -> Speak:
     synth = synthesizer if synthesizer is not None else ToneSynthesizer()
 
     def run(text: str, lang: str, voice: str) -> Audio:
-        audio, _, _ = speak(synth, text, as_lang(lang), voice)
-        return audio
+        return speak(synth, text, as_lang(lang), voice).audio
 
     return run
 
@@ -164,8 +163,8 @@ def run_cmd(
 
 @speech_app.command("freeze")
 def freeze_cmd(config: ConfigOpt = None) -> None:
-    """Freeze the val winners and tau into configs/speech.yaml."""
-    from noticewise.speech.config import DEFAULT_SPEECH_CONFIG
+    """Freeze the val winners, tau and the TTS guard into configs/speech.yaml."""
+    from noticewise.speech.config import DEFAULT_SPEECH_CONFIG, TtsGuardCalibration
     from noticewise.speech.evals.campaign import read_selection
     from noticewise.speech.evals.freeze import FreezeError, freeze
 
@@ -177,11 +176,16 @@ def freeze_cmd(config: ConfigOpt = None) -> None:
             sel["winners"],
             sel["tau"],
             sel["tau_note"],
+            tts_guard=TtsGuardCalibration(
+                seconds_per_char=sel["tts_guard"]["seconds_per_char"],
+                ratio=sel["tts_guard"]["ratio"],
+                note=sel["tts_guard"]["note"],
+            ),
             root=root,
         )
     except (ConfigError, FreezeError, FileNotFoundError) as exc:
         raise _fail(exc) from exc
-    typer.echo(f"frozen: {block.cascade}, tau {block.tau}")
+    typer.echo(f"frozen: {block.cascade}, tau {block.tau}, TTS guard {block.tts_guard.ratio}")
 
 
 @speech_app.command("latency")
@@ -247,4 +251,8 @@ def say_cmd(
     else:
         spoken = say_phone(text, lang)
     typer.echo(spoken)
-    typer.echo(f"read back: {extract(kind, spoken, lang)}")
+    reading = extract(kind, spoken, lang)
+    if reading.unparseable:
+        typer.echo(f"read back: unparseable {list(reading.unparseable)}")
+    else:
+        typer.echo(f"read back: {list(reading.values)}")

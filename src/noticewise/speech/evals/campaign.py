@@ -5,14 +5,15 @@ Val (``run_val``):
 1. ASR stage: each candidate with the base end-of-turn rule on every val condition;
 2. end-of-turn stage: each rule with the ASR winner, on the question and entity sentences;
 3. tau for the abstention policy on the winner's entity sentences;
-4. ``selection.json`` and the val metrics. Freezing is a separate command.
+4. the val TTS round trip, measured without limits, and the runaway guard calibrated on it;
+5. ``selection.json`` and the val metrics. Freezing is a separate command.
 
 Test (``run_test``), refused unless frozen and recorded in the ledger:
 
 - the frozen cascade on every test condition (FLEURS included, labelled), with answers;
 - the end-to-end design on every test question condition;
 - the TTS round trip for every answerable question in both languages, verbalised, and the
-  end-to-end answers' round trip;
+  end-to-end answers' round trip, behind the frozen runaway guard;
 - the declared ablations and size points, each once.
 """
 
@@ -45,6 +46,7 @@ from noticewise.speech.evals.freeze import (
 from noticewise.speech.evals.metrics import (
     HEADLINE,
     breakdown,
+    calibrate_guard,
     calibration,
     choose_tau,
     risk_coverage,
@@ -65,8 +67,10 @@ from noticewise.speech.evals.run import (
     write_rows,
 )
 from noticewise.speech.evals.select import choose, pooled
+from noticewise.speech.tts import RunawayLimits, guard_limits
 
 SELECTION_FILE: Final = "selection.json"
+ENTITY_METRICS: Final = ("entity_accuracy", "wrong_entities_passed", "entity_unparseable")
 METRICS_DIR: Final = "step4_metrics"
 Progress = Callable[[str], None]
 
@@ -138,14 +142,14 @@ def run_metrics(rows: Sequence[Row], cfg: SpeechConfig) -> dict[str, Any]:
             "language",
             "entity_kind",
             "source",
-            names=("entity_accuracy", "wrong_entities_passed"),
+            names=ENTITY_METRICS,
         ),
         "entities_by_style": breakdown(
             [r for r in rows if r.entity_outcome],
             sel,
             "language",
             "style",
-            names=("entity_accuracy", "wrong_entities_passed"),
+            names=ENTITY_METRICS,
         ),
         "intent": breakdown(
             [r for r in rows if r.intent_type],
@@ -204,17 +208,30 @@ def run_val(
     tau, note = choose_tau(
         pooled(final, cfg.selection), cfg.selection.tau_grid, cfg.selection.target_selective_risk
     )
+    progress("val round trip (TTS guard calibration)")
+    judges = (winners["asr"], cfg.judge_for(winners["asr"]))
+    trips = _trips(ws, toolkit, judges, verbalize=True, split="val", limits=None)
+    write_rows(runs / "roundtrip.jsonl", trips)
+    guard = calibrate_guard(trips, cfg.tts_guard)
     selection = {
         "winners": winners,
         "stages": stages,
         "tau": tau,
         "tau_note": note,
+        "tts_guard": guard,
+        "roundtrip": trip_breakdown(trips, cfg.selection, "language"),
         "headline": summarize(pooled(final, cfg.selection), cfg.selection, HEADLINE),
     }
     _dump(runs / SELECTION_FILE, selection)
     _dump(
         cfg.paths.results / METRICS_DIR / "val.json",
-        {"winners": winners, "tau": tau, "headline": selection["headline"]},
+        {
+            "winners": winners,
+            "tau": tau,
+            "tts_guard": guard,
+            "roundtrip": selection["roundtrip"],
+            "headline": selection["headline"],
+        },
     )
     return selection
 
@@ -233,6 +250,7 @@ def _trips(
     judges: tuple[str, str],
     *,
     verbalize: bool,
+    limits: RunawayLimits | None,
     split: str = "test",
 ) -> list[TripRow]:
     items = answer_texts(ws.notices, ws.notice_split, split, ws.cfg.languages, verbalize=verbalize)
@@ -245,6 +263,7 @@ def _trips(
         items=items,
         split=split,
         verbalized=verbalize,
+        limits=limits,
     )
 
 
@@ -257,6 +276,7 @@ def run_test(
     progress: Progress = lambda _: None,
 ) -> dict[str, Any]:
     frozen = require_frozen(cfg, root)
+    limits = guard_limits(cfg.tts_guard, frozen.tts_guard)
     ws = Workspace(cfg, root)
     asr, eot = frozen.cascade["asr"], frozen.cascade["end_of_turn"]
     judges = (asr, cfg.judge_for(asr))
@@ -297,7 +317,7 @@ def run_test(
         pooled(e2e, cfg.selection), cfg.selection, ("answer_accuracy", "wrong_values_spoken")
     )
     progress("test round trip")
-    trips = _trips(ws, toolkit, judges, verbalize=True)
+    trips = _trips(ws, toolkit, judges, verbalize=True, limits=limits)
     trips += run_roundtrip(
         toolkit,
         ws.cache,
@@ -307,12 +327,13 @@ def run_test(
         items=e2e_answer_items(e2e, ws.notices),
         split="test",
         verbalized=False,
+        limits=limits,
     )
     ablations: dict[str, Any] = {}
     for ablation in cfg.ablations:
         progress(f"ablation {ablation}")
         if ablation == "verbalizer_off":
-            trips += _trips(ws, toolkit, judges, verbalize=False)
+            trips += _trips(ws, toolkit, judges, verbalize=False, limits=limits)
         elif ablation == "language_auto":
             rows = _cascade_rows(ws, toolkit, "test", asr, eot, detect_language=True)
             _save(ws, runs / "ablation_language_auto", rows)
@@ -338,6 +359,7 @@ def run_test(
         "by_language_kind": trip_breakdown(
             trips, cfg.selection, "design", "verbalized", "language", "kind"
         ),
+        "by_language": trip_breakdown(trips, cfg.selection, "design", "verbalized", "language"),
     }
     _dump(runs / "roundtrip_metrics.json", trip_metrics)
     out["roundtrip"] = trip_metrics["overall"]

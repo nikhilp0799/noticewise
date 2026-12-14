@@ -10,15 +10,9 @@ from typing import Any
 import pytest
 
 from noticewise.data.schema import Notice
-from noticewise.speech.answers import (
-    TEMPLATES,
-    documents_of,
-    facts_text,
-    find_question,
-    notice_questions,
-    spoken_answer,
-)
+from noticewise.speech.answers import TEMPLATES, find_question, spoken_answer
 from noticewise.speech.cascade import Cascade, reply_for, run_turn
+from noticewise.speech.data.truth import documents_of, facts_text, notice_questions
 from noticewise.speech.e2e import ToneAnswerer, prompt_text
 from noticewise.speech.evals.score import error_counts, score_answer, wer_tokens
 from noticewise.speech.fake import ToneRecognizer, ToneSynthesizer, encode

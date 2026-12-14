@@ -1,12 +1,14 @@
 """What a voice turn can be asked about a notice, and the spoken answer (decision 5).
 
-The questions are the 2C question specs of the whole notice (``specs_for``): unlike Step 3
-there is no image, so a value is answerable when the notice prints it anywhere (a masked
-or absent SSN is not). The answer comes from ground truth through a fixed template per
-question type and language; the value goes through the verbaliser (decision 8) unless the
-``verbalizer_off`` ablation hands the TTS the printed text instead.
+A ``NoticeQuestion`` is one thing that can be asked, with its value. The answer goes
+through a fixed template per question type and language; the value goes through the
+verbaliser (decision 8) unless the ``verbalizer_off`` ablation hands the TTS the printed
+text instead. The first sentence holds the value, so the value is what the TTS streams
+first.
 
-The first sentence holds the value, so the value is what the TTS streams first.
+This module is product code (the cascade and the session use it), so it must not reach
+the 2C data tooling, which imports PyMuPDF (AGPL; tests/test_licences.py). The questions of
+a ground-truth notice are built in ``noticewise.speech.data.truth``.
 """
 
 from __future__ import annotations
@@ -14,8 +16,6 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Final
 
-from noticewise.data.dataset.questions import specs_for
-from noticewise.data.schema import Notice
 from noticewise.evals.answers import Kind
 from noticewise.speech.numbers import Lang
 from noticewise.speech.schema import EntityKind
@@ -110,27 +110,6 @@ class NoticeQuestion:
         return self.qtype if self.document is None else f"{self.qtype}:{self.document}"
 
 
-def notice_questions(notice: Notice) -> list[NoticeQuestion]:
-    out = []
-    for spec in specs_for(notice):
-        answer = None if spec.forced_reason is not None else spec.answer
-        document = spec.params.get("document")
-        out.append(
-            NoticeQuestion(
-                qtype=spec.type,
-                kind=spec.kind,
-                answer=answer,
-                printed=spec.answer_text,
-                document=None if document is None else str(document),
-            )
-        )
-    return out
-
-
-def documents_of(notice: Notice) -> tuple[str, ...]:
-    return tuple(d.text for d in notice.fields.requested_documents)
-
-
 def _spoken_value(q: NoticeQuestion, lang: Lang) -> str:
     a = q.answer
     if q.kind == "deadline":
@@ -182,22 +161,3 @@ def find_question(
 
 DUE_PREFIX: Final = "due date for: "
 NOT_SHOWN: Final = "not shown on this letter"
-
-
-def facts_text(notice: Notice) -> str:
-    """The notice's facts as written lines, the end-to-end model's context."""
-    lines = []
-    for q in notice_questions(notice):
-        label = q.qtype.replace("_", " ")
-        if q.document is not None:
-            label = f"{DUE_PREFIX}{q.document}"
-        if not q.answerable:
-            lines.append(f"- {label}: {NOT_SHOWN}")
-        elif q.kind == "deadline":
-            printed = q.printed[0] if q.printed else q.answer["date"]
-            lines.append(f"- {label}: {printed} ({q.answer['deadline_type']})")
-        elif q.kind == "documents":
-            lines.append(f"- {label}: {'; '.join(q.answer)}")
-        else:
-            lines.append(f"- {label}: {q.printed[0] if q.printed else q.answer}")
-    return "\n".join(lines)

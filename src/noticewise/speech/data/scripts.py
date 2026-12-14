@@ -24,7 +24,8 @@ from decimal import Decimal
 from typing import Any, Final, Literal
 
 from noticewise.data.schema import Notice
-from noticewise.speech.answers import NoticeQuestion, notice_questions
+from noticewise.speech.answers import NoticeQuestion
+from noticewise.speech.data.truth import notice_questions
 from noticewise.speech.numbers import Lang, cardinal, ordinal, year
 from noticewise.speech.schema import EntityKind
 from noticewise.speech.verbalize import MONTHS, say_id, say_money, say_phone, say_text

@@ -7,24 +7,30 @@
 # alternative does not count.
 #
 # Built 2026-12-13 from installed package metadata, and from PyPI (or the wheel's licence
-# file) for packages not installed here (the dvc group, other platforms). Update it by hand
-# when the lock changes, after checking the new package's licence.
+# file) for packages not installed here (the dvc group, other platforms). It also covers
+# envs/voxtral/uv.lock, the Voxtral worker's own environment (its new packages checked on
+# PyPI, 2026-12-14). Update it by hand when a lock changes, after checking the new
+# package's licence.
 
-# Reviewed GPL-family packages already in the lock before Step 4. Each needs a decision
-# recorded here; nothing added by Step 4 is GPL.
+# Reviewed GPL-family packages already in the lock before Step 4, each with the decision
+# taken on it. Nothing added by Step 4 is GPL.
 exceptions:
   pymupdf: >-
-    AGPL-3.0 (or a paid Artifex licence). The data extra since Step 2A: renders notices to
-    PNG, measures ground-truth boxes and gives Step 3 its oracle text. Never part of the
-    voice path. Replacing it is a decision for the project owner.
-  pymupdf-layout: Empty compatibility shim of pymupdf 2.x (same licence as pymupdf).
-  pymupdf4llm: Empty compatibility shim of pymupdf 2.x (same licence as pymupdf).
+    AGPL-3.0 (or a paid Artifex licence). Kept as a reviewed exception for data tooling
+    only (decided 2026-12-14): the data extra since Step 2A renders notices to PNG,
+    measures ground-truth boxes and gives Step 3 its oracle text. No product package (api,
+    workers, agents, tools, speech, serving) may import it, directly or through another
+    noticewise module; tests/test_licences.py checks every import statically and at run
+    time.
+  pymupdf-layout: Empty compatibility shim of pymupdf 2.x (same licence and rule as pymupdf).
+  pymupdf4llm: Empty compatibility shim of pymupdf 2.x (same licence and rule as pymupdf).
   grandalf: >-
-    GPL-2.0. Pulled in by dvc (the dvc dependency group, a developer tool that tracks data
-    files); never imported by noticewise and never installed by uv sync --all-extras.
+    GPL-2.0. Reviewed developer-tool exception (decided 2026-12-14): pulled in by dvc (the
+    dvc dependency group, which tracks data files); never imported by noticewise and never
+    installed by uv sync --all-extras.
   pygit2: >-
-    GPL-2.0 with the GCC linking exception. Pulled in by dvc through scmrepo (dvc group
-    only, as above).
+    GPL-2.0 with the GCC linking exception. Reviewed developer-tool exception (as grandalf):
+    pulled in by dvc through scmrepo, dvc group only.
 
 # Package names that must never enter the lock (Step 4 decision 2): espeak-ng and its
 # Python wrappers, and Piper, which moved to GPL-3.0.
@@ -114,6 +120,7 @@ packages:
   httpcore2: "BSD-3-Clause"
   httpx: "BSD-3-Clause"
   httpx2: "BSD-3-Clause"
+  httpx2-jsfetch: "BSD-3-Clause"
   huey: "MIT"
   huggingface-hub: "Apache Software License"
   hydra-core: "MIT License"
@@ -126,6 +133,8 @@ packages:
   itsdangerous: "BSD License"
   jinja2: "BSD License"
   joblib: "BSD-3-Clause"
+  jsonschema: "MIT"
+  jsonschema-specifications: "MIT"
   kernels: "Apache-2.0"
   kiwisolver: "BSD License"
   kombu: "BSD-3-Clause"
@@ -138,6 +147,7 @@ packages:
   matplotlib: "Python Software Foundation License"
   mdurl: "MIT License"
   miniaudio: "MIT"
+  mistral-common: "Apache-2.0"
   mlflow: "Apache Software License"
   mlflow-skinny: "Apache Software License"
   mlflow-tracing: "Apache Software License"
@@ -178,9 +188,11 @@ packages:
   pyarrow: "Apache-2.0"
   pyasn1: "BSD-2-Clause"
   pyasn1-modules: "BSD License"
+  pycountry: "LGPL-2.1-only"
   pycparser: "BSD-3-Clause"
   pydantic: "MIT"
   pydantic-core: "MIT"
+  pydantic-extra-types: "MIT"
   pydantic-settings: "MIT"
   pydot: "MIT"
   pydyf: "BSD License"
@@ -201,9 +213,11 @@ packages:
   python-multipart: "Apache-2.0"
   pywin32: "Python Software Foundation License"
   pyyaml: "MIT License"
+  referencing: "MIT"
   regex: "Apache-2.0 AND CNRI-Python"
   requests: "Apache Software License"
   rich: "MIT License"
+  rpds-py: "MIT"
   ruamel-yaml: "MIT License"
   ruff: "MIT"
   safetensors: "Apache Software License"
@@ -221,12 +235,15 @@ packages:
   smmap: "BSD License"
   sortedcontainers: "Apache Software License"
   sounddevice: "MIT"
+  soundfile: "BSD-3-Clause"
+  soxr: "LGPL-2.1-or-later"
   sqlalchemy: "MIT"
   sqlparse: "BSD License"
   sqltrie: "Apache-2.0"
   starlette: "BSD-3-Clause"
   tabulate: "MIT"
   threadpoolctl: "BSD-3-Clause"
+  tiktoken: "MIT"
   tinycss2: "BSD License"
   tinyhtml5: "MIT License"
   tokenizers: "Apache Software License"

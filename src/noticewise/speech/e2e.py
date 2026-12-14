@@ -6,6 +6,10 @@ the question and the notice's facts (as text) and writes the answer itself, date
 amounts included. That text goes to the TTS unchanged: an end-to-end model has no
 verbaliser between it and the voice.
 
+Voxtral runs in a subprocess worker in its own Python 3.13 environment (``envs/voxtral``,
+decided 2026-12-14): its processor needs mistral-common, and the main lock's numpy stays
+as it is. ``VoxtralWorkerAnswerer`` is the main side.
+
 ``ToneAnswerer`` is the CI stand-in: it reads the tone-coded question, routes it with the
 keyword matcher and writes the fact as printed, the way a model that copies the letter's
 text would.
@@ -13,21 +17,24 @@ text would.
 
 from __future__ import annotations
 
-import tempfile
-import time
+import subprocess
 from pathlib import Path
 from typing import Final, Protocol
 
+from noticewise.speech import voxtral_worker
 from noticewise.speech.answers import DUE_PREFIX, NOT_SHOWN, TEMPLATES
-from noticewise.speech.asr import require_mlx_audio
-from noticewise.speech.audio import write_wav
+from noticewise.speech.audio import resample
 from noticewise.speech.config import SpeechModel
 from noticewise.speech.fake import decode
 from noticewise.speech.intent import KeywordIntent
 from noticewise.speech.numbers import Lang
-from noticewise.speech.schema import Audio
+from noticewise.speech.schema import IN_RATE, Audio
+from noticewise.speech.voxtral_worker import PROTOCOL, WORKER, encode_audio
+from noticewise.speech.voxtral_worker import prompt_text as prompt_text  # built worker-side
+from noticewise.speech.worker_client import WorkerProcess
 
 E2E_MAX_TOKENS: Final = 160
+WORKER_SCRIPT: Final = Path(voxtral_worker.__file__)
 
 
 class AudioAnswerer(Protocol):
@@ -36,59 +43,57 @@ class AudioAnswerer(Protocol):
     def answer(self, audio: Audio, facts: str, instruction: str, lang: Lang) -> str: ...
 
 
-def prompt_text(facts: str, instruction: str) -> str:
-    return f"{instruction}\n\nFacts from the letter:\n{facts}"
+def voxtral_command(python: Path, source: str, revision: str | None) -> list[str]:
+    """The worker's command line in its own environment (``envs/voxtral``)."""
+    command = [str(python), "-I", str(WORKER_SCRIPT), "--model", source]
+    return command + (["--revision", revision] if revision else [])
 
 
-class VoxtralAnswerer:  # pragma: no cover - needs Apple silicon and converted weights
-    """Voxtral-Mini-3B through mlx-audio, prompted with the audio and the facts.
+class VoxtralWorkerAnswerer:
+    """Voxtral-Mini-3B, run by the worker in its own Python 3.13 environment.
 
-    mlx-audio's ``generate`` only builds transcription requests, so the chat prompt is
-    built with the model's own processor (``apply_chat_template``, which needs
-    mistral-common) and decoded with ``stream_generate``.
+    The main process sends the question's audio (16 kHz PCM16) and the facts as JSON and
+    gets the answer text back (``noticewise.speech.voxtral_worker`` has the protocol). The
+    worker starts on the first question and stays up until ``close``.
     """
 
-    def __init__(self, key: str, model: SpeechModel, weights: Path | None = None) -> None:
-        require_mlx_audio()
-        from mlx_audio.stt import load
-
+    def __init__(
+        self,
+        key: str,
+        command: list[str],
+        *,
+        startup_timeout_s: float,
+        request_timeout_s: float,
+        max_tokens: int = E2E_MAX_TOKENS,
+    ) -> None:
         self.name = key
-        source = str(weights) if weights is not None else model.repo
-        revision = None if weights is not None else model.revision
-        self.model = load(source, revision=revision)
+        self.max_tokens = max_tokens
+        self.worker = WorkerProcess(
+            command,
+            worker=WORKER,
+            protocol=PROTOCOL,
+            startup_timeout_s=startup_timeout_s,
+            request_timeout_s=request_timeout_s,
+        )
         self.last_latency_s = 0.0
 
     def answer(self, audio: Audio, facts: str, instruction: str, lang: Lang) -> str:
-        import mlx.core as mx
-        from mlx_audio.lm.sample_utils import make_sampler
+        samples = resample(audio, IN_RATE).samples if audio.rate != IN_RATE else audio.samples
+        reply = self.worker.request(
+            {
+                "op": "answer",
+                "audio": encode_audio(samples, IN_RATE),
+                "facts": facts,
+                "instruction": instruction,
+                "lang": lang,
+                "max_tokens": self.max_tokens,
+            }
+        )
+        self.last_latency_s = float(reply["latency_s"])
+        return str(reply["text"])
 
-        del lang  # the instruction is in the answer's language
-        processor = self.model._processor
-        with tempfile.TemporaryDirectory() as tmp:
-            wav = Path(tmp) / "question.wav"
-            write_wav(wav, audio)
-            conversation = [
-                {
-                    "role": "user",
-                    "content": [
-                        {"type": "audio", "path": str(wav)},
-                        {"type": "text", "text": prompt_text(facts, instruction)},
-                    ],
-                }
-            ]
-            inputs = processor.apply_chat_template(conversation, return_dict=True)
-        started = time.perf_counter()
-        tokens = [
-            token
-            for token, _ in self.model.stream_generate(
-                input_ids=mx.array(inputs["input_ids"]),
-                input_features=mx.array(inputs["input_features"]).transpose(0, 2, 1),
-                max_tokens=E2E_MAX_TOKENS,
-                sampler=make_sampler(0.0),
-            )
-        ]
-        self.last_latency_s = time.perf_counter() - started
-        return str(processor.decode([int(t) for t in tokens])).strip()
+    def close(self) -> None:
+        self.worker.close()
 
 
 class ToneAnswerer:
@@ -117,18 +122,15 @@ class ToneAnswerer:
         return f"{label}: {fact}."
 
 
-def convert_weights(model: SpeechModel, out: Path) -> Path:  # pragma: no cover - a model job
-    """A local ``quantize_bits`` conversion of the published bf16 weights."""
-    require_mlx_audio()
-    from mlx_audio.convert import convert
-
+def convert_weights(  # pragma: no cover - a model job
+    python: Path, model: SpeechModel, out: Path
+) -> Path:
+    """A local ``quantize_bits`` conversion of the published bf16 weights, run by the worker
+    in its own environment (its mlx-audio loads Voxtral with mistral-common)."""
     if model.quantize_bits is None:
         raise ValueError("this model needs no conversion")
-    convert(
-        hf_path=model.repo,
-        mlx_path=str(out),
-        quantize=True,
-        q_bits=model.quantize_bits,
-        revision=model.revision,
+    command = voxtral_command(python, model.repo, model.revision)
+    subprocess.run(  # noqa: S603 - a fixed command from the configuration
+        [*command, "--convert", str(out), "--bits", str(model.quantize_bits)], check=True
     )
     return out

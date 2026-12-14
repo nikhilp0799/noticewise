@@ -76,7 +76,8 @@ def test_prompts_come_from_eval_notices_of_their_own_split(speech_ws: SpeechWork
         assert p.entity_kind is not None
         assert p.entity_value is not None
         heard = extract(p.entity_kind, p.text, p.language)  # type: ignore[arg-type]
-        assert len(heard) == 1, p.text
+        assert not heard.unparseable, p.text  # every prompt is read whole
+        assert len(heard.values) == 1, p.text
     assert Prompt.from_json(prompts[0].to_json()) == prompts[0]
     assert dumps(prompts[:2]).count("\n") == 2
 
@@ -101,7 +102,7 @@ def test_spoken_forms() -> None:
     assert phone_forms("+12075550170", "en")["oh"][0].startswith("two oh seven")
     for style, (text, year_said) in date_forms("2026-12-04", "en").items():
         want = "2026-12-04" if year_said else "--12-04"
-        assert extract("date", text, "en") == [want], style
+        assert extract("date", text, "en").values == (want,), style
 
 
 def test_the_manifest_has_no_leaks_and_counts(speech_ws: SpeechWorkspace) -> None:

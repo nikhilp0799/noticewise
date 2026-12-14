@@ -22,9 +22,9 @@ from pathlib import Path
 from typing import Any, Final
 
 from noticewise.evals.latency import conditions
-from noticewise.speech.answers import documents_of, notice_questions
 from noticewise.speech.cascade import Cascade, run_turn
 from noticewise.speech.data.build import load_condition
+from noticewise.speech.data.truth import documents_of, notice_questions
 from noticewise.speech.evals.campaign import Workspace
 from noticewise.speech.evals.run import Toolkit
 from noticewise.speech.numbers import as_lang
@@ -97,6 +97,7 @@ def measure(
                 **t.to_json(),
                 "asr_rtf": round(t.asr_s / max(audio.seconds, 1e-6), 4),
                 "tts_rtf": round(t.tts_total_s / max(t.output_s, 1e-6), 4),
+                "tts_fallback": result.tts_fallback,
             }
         )
     first = [t["first_audio_s"] for t in turns if t["first_audio_s"] is not None]

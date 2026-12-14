@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 
-from noticewise.speech.config import load_speech_config
+from noticewise.speech.config import TtsGuardCalibration, load_speech_config
 from noticewise.speech.evals.campaign import read_selection, run_test, run_val
 from noticewise.speech.evals.freeze import (
     LEDGER_FILE,
@@ -35,11 +35,15 @@ def campaign(built: Built, tmp_path_factory: pytest.TempPathFactory) -> SpeechWo
     """A fresh workspace taken through val, freeze and test (the module's tests read it)."""
     ws = make_speech_ws(tmp_path_factory.mktemp("speech_campaign"), built)
     selection = run_val(ws.cfg, fake_toolkit(), REPO_ROOT)
+    guard = selection["tts_guard"]
     freeze(
         ws.config_file,
         selection["winners"],
         selection["tau"],
         selection["tau_note"],
+        tts_guard=TtsGuardCalibration(
+            seconds_per_char=guard["seconds_per_char"], ratio=guard["ratio"], note=guard["note"]
+        ),
         root=REPO_ROOT,
         frozen_at="2026-12-13T00:00:00+00:00",
     )
@@ -68,13 +72,32 @@ def test_val_selection_follows_the_stages(campaign: SpeechWorkspace) -> None:
         (campaign.cfg.paths.results / "step4_metrics" / "val.json").read_text()
     )
     assert val_metrics["winners"] == sel["winners"]
+    # The val round trip is measured without limits and calibrates the runaway guard.
+    guard = sel["tts_guard"]
+    assert set(guard["seconds_per_char"]) == {"en", "es"}
+    assert guard["ratio"] in campaign.cfg.tts_guard.ratio_grid
+    assert [t["ratio"] for t in guard["table"]] == list(campaign.cfg.tts_guard.ratio_grid)
+    val_trips = [
+        TripRow.from_json(json.loads(x))
+        for x in (campaign.cfg.paths.runs / "val" / "roundtrip.jsonl").read_text().splitlines()
+    ]
+    assert val_trips
+    assert all(t.split == "val" for t in val_trips)
+    assert all(c["limit_s"] is None for t in val_trips for c in t.checks)
 
 
 def test_the_frozen_block_and_its_refusals(campaign: SpeechWorkspace, tmp_path: Path) -> None:
     frozen = require_frozen(campaign.cfg, REPO_ROOT)
     assert frozen.cascade == read_selection(campaign.cfg)["winners"]
     with pytest.raises(FreezeError, match="already frozen"):
-        freeze(campaign.config_file, frozen.cascade, frozen.tau, "", root=REPO_ROOT)
+        freeze(
+            campaign.config_file,
+            frozen.cascade,
+            frozen.tau,
+            "",
+            tts_guard=frozen.tts_guard,
+            root=REPO_ROOT,
+        )
     # A changed config is refused.
     changed = tmp_path / "speech.yaml"
     changed.write_text(
@@ -119,6 +142,14 @@ def test_the_test_run_and_its_ledger(campaign: SpeechWorkspace) -> None:
     kinds = {t.kind for t in trips if t.design == "cascade"}
     assert {"deadline", "money", "id", "phone", "documents"} <= kinds
     assert {t.language for t in trips} == {"en", "es"}
+    # Test round trips run behind the frozen guard, and the TTS defects are counted.
+    frozen = require_frozen(campaign.cfg, REPO_ROOT)
+    assert all(c["limit_s"] is not None for t in trips for c in t.checks)
+    assert all((t.extra_words is not None) == (t.verbalized and not t.tts_fallback) for t in trips)
+    metrics = json.loads((runs / "roundtrip_metrics.json").read_text())
+    for summary in metrics["by_language"].values():
+        assert {"extra_words", "tts_runaway", "tts_fallback", "unparseable"} <= set(summary)
+    assert frozen.tts_guard.ratio in campaign.cfg.tts_guard.ratio_grid
     ledger = [
         json.loads(x) for x in (campaign.cfg.paths.results / LEDGER_FILE).read_text().splitlines()
     ]
@@ -147,6 +178,10 @@ def test_the_report(campaign: SpeechWorkspace) -> None:
     assert "synthetic voices" in text
     assert "recorded people" in text
     assert "LFM2.5-Audio-1.5B" in text
+    assert "TTS runaway guard" in text
+    assert "Fallback to text" in text
+    assert "Unparseable (no value)" in text
+    assert "kokoro" not in text.lower()
     assert update_report(path, blocks) == text  # stable
 
 
