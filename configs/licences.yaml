@@ -37,6 +37,31 @@ exceptions:
 forbidden: [phonemizer, phonemizer-fork, espeakng-loader, piper-tts, piper-phonemize,
             espeak-phonemizer, py-espeak-ng]
 
+# Model weights whose licence differs from their Hugging Face tag, or that restrict use,
+# checked by hand on the model cards. tests/test_licences.py: every synthetic-voice model
+# in configs/speech.yaml has an entry here with the same repo and licence, and a model with
+# non-commercial weights may only make synthetic evaluation data (role synth_voices).
+model_weights:
+  omnivoice:
+    repo: mlx-community/OmniVoice-4bit
+    upstream: k2-fsa/OmniVoice
+    licence: CC-BY-NC
+    checked: 2026-12-16
+    evidence: >-
+      The upstream model card (huggingface.co/k2-fsa/OmniVoice, License section): "Our code
+      is released under the Apache 2.0 License. The pre-trained model is licensed under the
+      CC-BY-NC due to constraints from its training data (e.g., Emilia)." No version is
+      given and the repo has no top-level LICENSE file. The MLX conversion is tagged
+      apache-2.0, but its card says "License follows the upstream OmniVoice release", so
+      the upstream terms apply. The code (github.com/k2-fsa/OmniVoice) is Apache-2.0. Both
+      cards forbid unauthorized voice cloning and impersonation.
+    use: >-
+      Non-commercial evaluation data only: it reads the Step 4 prompts in its built-in
+      described voices (no cloning of a real person). The clips stay in the local DVC
+      store (data/audio is git-ignored) and are never published; the weights are never
+      loaded by product code. Any commercial use of noticewise needs these clips rebuilt
+      with a voice model whose weights allow it.
+
 packages:
   aiohappyeyeballs: "Python Software Foundation License"
   aiohttp: "Apache-2.0 AND MIT"

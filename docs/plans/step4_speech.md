@@ -1,8 +1,9 @@
 # Step 4 — Speech in and out (plan)
 
 - **Status:** accepted with changes (2026-12-13); code, tests and fakes built; review
-  decisions of 2026-12-14 built (below). No evaluation has run on a real model: model runs
-  wait for the photo shoot and the Step 3 test campaign. Two short smoke runs only (the
+  decisions of 2026-12-14 and 2026-12-15 built (below). No evaluation has run on a real
+  model: model runs wait for the photo shoot and the Step 3 test campaign. Deferred items
+  are in [../followups.md](../followups.md). Two short smoke runs only (the
   adapters on 2026-12-13, the Voxtral worker environment on 2026-12-14).
 - **Goal:** measure how well local speech models let a person *ask* about a notice and
   *hear* the answer, with dates, amounts and case numbers measured on their own, because
@@ -85,12 +86,13 @@ Everything else in "Decisions to review" was accepted as recommended.
      So the cascade and the session reached PyMuPDF. Fixed: the ground-truth question
      building moved to `noticewise.speech.data.truth`; the product side only receives
      `NoticeQuestion` values.
-   - **Scope, a judgement call to confirm:** `speech.data` and `speech.evals` are data
+   - **Scope (accepted 2026-12-15):** `speech.data` and `speech.evals` are data
      and evaluation tooling (the speech counterparts of `noticewise.data` and
      `noticewise.evals`, which are not on the product list). They still reach PyMuPDF
      through the 2C question code, so the test treats them as tooling: product modules may
      not import them, which the import closure checks.
-   - **Follow-up after the Step 3 test campaign:** move `notice_fields` (and `SECTIONS`)
+   - **Follow-up after the Step 3 test campaign (accepted 2026-12-15; followups item 6):**
+     move `notice_fields` (and `SECTIONS`)
      from `data/photos/ingest.py` to `data/schema.py`. Then the 2C question code stops
      reaching PyMuPDF and the tooling exemption can go. It waits because those files
      are dependencies of the DVC stages, so editing them now would rebuild the dataset
@@ -145,6 +147,59 @@ Everything else in "Decisions to review" was accepted as recommended.
      and a restart interval are allowed; APP1-APP15 and COM are refused. It also confirms
      the input really carried APP1 and APP2, and that nothing follows the end-of-image
      marker. Ten runs in a row passed.
+
+## Decisions on review (2026-12-15), and what was built
+
+1. **PyMuPDF scope accepted:** `speech.data` and `speech.evals` are tooling, like `data`
+   and `evals`.
+2. **The `notice_fields` move is accepted as a follow-up** after the Step 3 campaign.
+3. **Synthetic question audio is checked before it enters the dataset**
+   (`noticewise.speech.data.checks`).
+   - **Length:** between `chars x 0.035` and `chars x 0.15 + 1.0` seconds. Here `chars`
+     is the characters the voice must say, spaces excluded (prompts are written in
+     words). Speech runs near 0.07 s per character, so this allows roughly half to twice
+     that pace, plus silence at the ends. The values were set before any clip existed and
+     are never tuned on test.
+   - **Round trip:** an ASR must recover the prompt's entities exactly.
+     - An entity prompt's value is read back by the strict extractor: one value, the right
+       one, nothing unparseable. A year-less date is compared without its year.
+     - A question that names a document must keep the document's words in order, after
+       the word-error-rate normalisation, so "thirty" matches "30".
+     - A question with no entity has nothing to recover; its transcript is kept for
+       review.
+   - **Validators:** Whisper large-v3-turbo, then Parakeet-TDT-0.6B-v3 (two families). A
+     clip passes when either recovers its entities. Both are candidates elsewhere, and
+     keeping only the clips one ASR reads right would flatter that ASR on synthetic audio.
+     A clip neither can read is the voice's fault. The first success ends the round trip.
+   - **Rejected clips** stay in `data/audio/rejected/synthetic/` and are never listed as
+     utterances of any split. Every verdict, with its reason, the transcripts and the
+     rules' key, goes to `synthetic_checks.jsonl`. Rejections are counted in
+     `audio_manifest.json` and in the report's setup block, by split, language, kind and
+     reason.
+   - **Placement:** a new clip is written to the rejected folder first and moves into
+     `data/audio/synthetic/` only once it passes, so an unchecked clip is never in the
+     dataset folder. The build also refuses any synthetic utterance without a passing
+     check of its exact audio (by SHA-256).
+   - **Reruns:** on a rebuild, stored verdicts are reused when the rules and the audio are
+     unchanged. A rules change re-checks the stored clips without synthesising them again.
+   - **Tests show** a runaway clip, rejected for its length, also failing the round trip
+     when given unlimited time: it says the value six times, which never reads as one
+     value.
+   - **OmniVoice's weights licence was checked (2026-12-16) and was wrong in the config.**
+     - The code is Apache-2.0. The upstream card (`k2-fsa/OmniVoice`) says the
+       pre-trained model is "licensed under the CC-BY-NC due to constraints from its
+       training data (e.g., Emilia)", without a version.
+     - The MLX conversion is tagged apache-2.0, but its card says its licence "follows
+       the upstream OmniVoice release".
+     - Recorded as `CC-BY-NC` in `configs/speech.yaml` and under `model_weights` in
+       `configs/licences.yaml`, with the evidence. A test requires every synthetic-voice
+       model to be recorded there with the same licence, and allows non-commercial
+       weights only for `synth_voices`. Such weights can make evaluation data, never
+       serve the product.
+     - The clips stay local and are never published. Commercial use would need them
+       rebuilt with other weights (followups item 16).
+4. **[../followups.md](../followups.md)** lists every deferred item, with where it came
+   from, why it waits and what unblocks it. CLAUDE.md requires keeping it current.
 
 ## Implementation notes (2026-12-13)
 
@@ -237,7 +292,7 @@ it in the `models` extra. Not used:
 | end of turn | `pipecat-ai/smart-turn-v3` (`mlx-community/smart-turn-v3`) | BSD-2-Clause | 30 MB | en + es among 23 |
 | TTS | `hexgrad/Kokoro-82M` (dropped 2026-12-14: needs GPL espeak-ng even for English in mlx-audio) | Apache-2.0 | 0.4 GB | en; es needs espeak-ng (GPL-3.0, decision 3) |
 | TTS | `Qwen/Qwen3-TTS-12Hz-0.6B` (4-bit) | Apache-2.0 | 1.7 GB | 10 incl. en + es |
-| TTS | `k2-fsa` OmniVoice (`mlx-community/OmniVoice-4bit`) | Apache-2.0 | 1.1 GB | multilingual |
+| TTS | `k2-fsa` OmniVoice (`mlx-community/OmniVoice-4bit`) | code Apache-2.0; **weights CC-BY-NC** (checked 2026-12-16) | 1.1 GB | multilingual |
 | — excluded | Piper (`piper-tts` 1.9.1) | **GPL-3.0** since the move to OHF-Voice | | |
 | — excluded | Voxtral-4B-TTS | **CC-BY-NC-4.0** | | |
 
@@ -262,7 +317,8 @@ Each is a choice that is yours, or a departure from your brief, with my recommen
      MIT project, even for local use.
    - **Recommendation:** candidates Qwen3-TTS-0.6B (Apache-2.0, speaks both languages)
      and Kokoro for English only; Kokoro for Spanish only if you accept espeak-ng.
-   - OmniVoice (Apache-2.0) is a third candidate if you want one more.
+   - OmniVoice is a third candidate if you want one more. (Its weights turned out to be
+     CC-BY-NC, checked 2026-12-16; it only makes the synthetic evaluation voices.)
 4. **End-to-end: no model meets every requirement.** Section 3 has the table.
    Recommendation: run **LFM2.5-Audio-1.5B** as an English-only end-to-end reference.
    - It fits (1.8 GB) and mlx-audio runs it, but its licence (LFM Open License 1.0) is not
@@ -450,7 +506,7 @@ LFM2.5-Audio is dropped.
 | `public_read` | MLS en + es | real, ids known | val / test by speaker hash | WER by language and noise |
 | `fleurs_test` | FLEURS test, en_us + es_419 | real, ids unknown | test only, labelled | a second WER check |
 | `questions_human` | your recordings (scripts from 2C) | real, consented | by speaker | intent, entity and WER on our domain |
-| `questions_synth` | a non-candidate TTS, several voices | synthetic | by voice | volume for intent and entities; never pooled |
+| `questions_synth` | a non-candidate TTS, several voices; each clip checked (length, entity round trip) | synthetic | by voice | volume for intent and entities; never pooled |
 | `entities` | scripted sentences that state a value (human + synthetic) | both | by speaker | entity accuracy |
 | `answers` | every answer the assistant would speak | TTS output | the 2C split of the notice | round trip |
 
@@ -589,11 +645,13 @@ src/noticewise/speech/worker_client.py   JSON-lines subprocess client (reusable,
 envs/voxtral/                        the worker's own pinned Python 3.13 environment
 src/noticewise/speech/session.py     streaming session state machine
 src/noticewise/speech/data/          public sets, noise, scripts, ingest, mixing, splits,
-                                     ground-truth questions (truth.py; data tooling)
+                                     ground-truth questions (truth.py; data tooling),
+                                     synthetic clip checks (checks.py)
 src/noticewise/speech/evals/         scoring, selection, freeze/ledger, latency, report
 typings/                             stubs for the mlx-audio functions used
 tests/speech/
-docs/recording_script.md, docs/recording_consent.md, configs/licences.yaml
+docs/recording_script.md, docs/recording_consent.md, configs/licences.yaml,
+docs/followups.md
 docs/results/step4_speech.md, step4_test_runs.jsonl, step4_latency.json
 ```
 
@@ -624,6 +682,13 @@ Selection, bootstrap, freeze and ledger code is shared with Step 3 by moving it 
   unparseable and carries no value; the round-trip judge counts extra words.
 - **TTS guard:** a runaway sentence is retried with another seed, then the answer falls
   back to text (cascade turn and session); calibration on val; counts per language.
+- **Synthetic clip checks:** a runaway or cut clip fails its length; a wrong, ambiguous,
+  missed or unparseable value fails the round trip; either validator may recover it; a
+  document must be heard whole. Rejected clips are kept apart, counted and never listed;
+  a smuggled or unchecked synthetic utterance stops the build; verdicts are reused, and
+  re-checked when the rules change.
+- **Model weights:** every synthetic-voice model has its weights licence recorded and
+  matching the config; non-commercial weights only for `synth_voices`.
 - **Worker boundary:** the Voxtral worker in `--fake` mode echoes what it received, so the
   audio and JSON crossing the process boundary are checked byte for byte; crashes, hangs,
   refusals and bad handshakes are tested.

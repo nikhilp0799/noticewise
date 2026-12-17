@@ -354,7 +354,7 @@ There is no public dataset of real people's benefit letters, and there should no
 
 ## Step 4 — Speech in and out
 
-**Status: in progress.** Plan accepted with changes (2026-12-13), review decisions built (2026-12-14): [docs/plans/step4_speech.md](docs/plans/step4_speech.md). Code, tests and CI fakes are built; model runs wait for the Step 3 test campaign. Results will be in `docs/results/step4_speech.md`.
+**Status: in progress.** Plan accepted with changes (2026-12-13), review decisions built (2026-12-14, 2026-12-15): [docs/plans/step4_speech.md](docs/plans/step4_speech.md). Code, tests and CI fakes are built; model runs wait for the Step 3 test campaign. Deferred items across all steps: [docs/followups.md](docs/followups.md). Results will be in `docs/results/step4_speech.md`.
 
 **How it works:** speech recognition models like Whisper convert audio to a log-mel spectrogram and decode text from it. Voice activity detection decides when the user has stopped speaking. A voice turn has a latency budget — listen, think, speak — and users notice anything much over a second or two before the reply starts.
 
@@ -363,6 +363,7 @@ There is no public dataset of real people's benefit letters, and there should no
 - **Cascade:** VAD → ASR → the text model routes the question → the answer comes from ground truth through a template and a verbaliser (the TTS never sees a digit: "07/09" means 7 September in Spanish) → TTS.
 - **End-to-end comparison:** Voxtral-Mini-3B (audio in, text out) followed by the same TTS. Voxtral runs as a subprocess worker in its own pinned Python 3.13 environment (`envs/voxtral`), exchanging audio and JSON with the main process, so the main lock's numpy stays put.
 - **Numbers are never half-read:** our own English and Spanish inverse text normalisation must account for every token of a spoken date, amount, case number or phone number, or it reports the phrase as unparseable and passes no value on. "613 dólares y es con 63 centavos" is unparseable, never 613.00.
+- **Checked synthetic questions:** each synthetic clip must have a length that fits its text, and Whisper or Parakeet must read its entities back exactly. Failing clips are rejected with the reason, counted, and never enter any split. The voices model is OmniVoice, whose weights are CC-BY-NC (the code is Apache-2.0), so its clips are local, non-commercial evaluation data only.
 - **TTS runaway guard:** a sentence much longer than expected for its text (ratio calibrated on val) is retried once with another seed, then the answer is shown as text. Runaways and fallbacks are counted per language.
 - English and Spanish (configurable), a streaming session interface for Step 13, and licence tests: no GPL package in any lock (Kokoro was dropped: its English phonemiser in mlx-audio pulls GPL espeak-ng), and no product package may import PyMuPDF (AGPL; data tooling only).
 

@@ -13,6 +13,7 @@ from noticewise.speech.audio import write_wav
 from noticewise.speech.data.build import (
     FLAGS_FILE,
     AudioBuildError,
+    Sources,
     load_condition,
     read_prompts,
     run_conditions,
@@ -150,7 +151,8 @@ def test_a_leak_stops_the_build(speech_ws: SpeechWorkspace) -> None:
     other = with_split(u, "test" if u.split == "val" else "val")
     with pytest.raises(AudioBuildError, match="two splits"):
         run_conditions(
-            speech_ws.cfg, [u, Utterance.from_json({**other.to_json(), "utt_id": "x"})], [], []
+            speech_ws.cfg,
+            Sources([u, Utterance.from_json({**other.to_json(), "utt_id": "x"})], [], [], []),
         )
 
 

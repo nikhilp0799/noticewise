@@ -182,6 +182,8 @@ def test_the_report(campaign: SpeechWorkspace) -> None:
     assert "Fallback to text" in text
     assert "Unparseable (no value)" in text
     assert "kokoro" not in text.lower()
+    assert "Synthetic clips: " in text
+    assert "0 rejected and never used" in text
     assert update_report(path, blocks) == text  # stable
 
 

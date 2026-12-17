@@ -190,6 +190,12 @@ only). It is built by `noticewise speech script` and `build-audio`; see
   Spanish question and sentence templates are machine-written and not yet reviewed.
 - **Synthetic voices** (OmniVoice, not a candidate model) read the prompts; each voice is a
   speaker, assigned to val or test by a salted hash. Always labelled synthetic.
+  - Each clip is checked before it enters: its length must fit its text, and Whisper or
+    Parakeet must read its entities back exactly. Failing clips are rejected with the
+    reason (`synthetic_checks.jsonl`), counted in `audio_manifest.json`, and never enter
+    any split.
+  - OmniVoice's weights are CC-BY-NC (its code is Apache-2.0; checked 2026-12-16), so
+    these clips are non-commercial evaluation data, kept local and never published.
 - **Recorded people:** consenting adults only, under the
   [consent form](recording_consent.md) and [recording protocol](recording_script.md).
   Anonymous speaker codes, invented content only, each speaker wholly in one split,
