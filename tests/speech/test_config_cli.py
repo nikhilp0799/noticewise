@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 from typing import Any
 
@@ -164,6 +165,9 @@ def test_cli_script_and_build_audio(speech_ws: SpeechWorkspace, tmp_path: Path) 
     built = runner.invoke(app, ["speech", "build-audio", "--fake", *c])
     assert built.exit_code == 0, built.output
     assert '"leaks": []' in built.output
+    manifest = json.loads(built.output)
+    assert manifest["synthetic_checked"] > 0  # every tone clip went through the checks
+    assert manifest["synthetic_rejected"] == {}
 
 
 def test_dvc_speech_stages() -> None:
@@ -175,3 +179,10 @@ def test_dvc_speech_stages() -> None:
     commands = {c.name for c in group.typer_instance.registered_commands}
     for name in speech:
         assert stages[name]["cmd"].split(" speech ", 1)[1].split()[0] in commands
+    audio = stages["speech_audio"]
+    outs = {o if isinstance(o, str) else next(iter(o)) for o in audio["outs"]}
+    assert {"data/audio/rejected", "data/audio/synthetic_checks.jsonl"} <= outs
+    params = set(audio["params"][0]["configs/speech.yaml"])
+    cfg = load_speech_config(root=REPO_ROOT)
+    assert {f"models.{k}" for k in cfg.synthetic.checks.asr} <= params  # the validators
+    assert "src/noticewise/speech/itn.py" in audio["deps"]

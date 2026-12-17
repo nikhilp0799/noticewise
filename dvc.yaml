@@ -256,6 +256,9 @@ stages:
       - data/audio/prompts.jsonl
       - data/audio/scripts
 
+  # Synthetic clips are checked (length, ASR round trip of their entities) before they
+  # enter; rejected clips and every verdict are outputs too, so the checks' code and the
+  # validator ASRs are inputs.
   speech_audio:
     cmd: uv run --extra models noticewise speech build-audio --synthetic
     deps:
@@ -264,14 +267,23 @@ stages:
       - data/audio/noise
       - src/noticewise/speech/data
       - src/noticewise/speech/audio.py
+      - src/noticewise/speech/asr.py
+      - src/noticewise/speech/itn.py
+      - src/noticewise/speech/tts.py
+      - src/noticewise/speech/verbalize.py
+      - src/noticewise/speech/evals/score.py
     params:
       - configs/speech.yaml:
           - models.omnivoice
+          - models.whisper_turbo
+          - models.parakeet_v3
           - noise
           - splits
           - synthetic
     outs:
       - data/audio/synthetic
+      - data/audio/rejected
+      - data/audio/synthetic_checks.jsonl
       - data/audio/human
       - data/audio/utterances.jsonl
       - data/audio/conditions.jsonl

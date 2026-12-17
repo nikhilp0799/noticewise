@@ -165,8 +165,24 @@ class SplitSettings(_Frozen):
     public_per_language: dict[Literal["val", "test"], int]
 
 
+class SyntheticChecks(_Frozen):
+    """What a synthetic clip must pass to enter the dataset (``speech.data.checks``)."""
+
+    seconds_per_char: tuple[float, float]
+    pad_s: float = Field(ge=0)
+    asr: tuple[str, ...] = Field(min_length=1)
+
+    @field_validator("seconds_per_char")
+    @classmethod
+    def _range(cls, value: tuple[float, float]) -> tuple[float, float]:
+        if not 0 < value[0] < value[1]:
+            raise ValueError("seconds_per_char must be [min, max] with 0 < min < max")
+        return value
+
+
 class SyntheticSettings(_Frozen):
     voices_per_split: dict[Literal["val", "test"], int]
+    checks: SyntheticChecks
 
 
 class Selection(_Frozen):
@@ -255,6 +271,7 @@ class SpeechConfig(_Frozen):
             elif "smart_turn" in stage.values:
                 uses += [(k, "turn") for k, m in self.models.items() if m.role == "turn"]
         uses += [(k, "asr") for k in self.cascade.size_points]
+        uses += [(k, "asr") for k in self.synthetic.checks.asr]
         problems = []
         for key, role in sorted(set(uses)):
             model = self.models.get(key)

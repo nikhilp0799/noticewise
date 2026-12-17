@@ -16,6 +16,7 @@ from typing import Any, Final
 from noticewise.evals.freeze import read_ledger
 from noticewise.evals.report import BLOCK_RE, num, pct, pct_ci, table, wrap
 from noticewise.speech.config import SpeechConfig
+from noticewise.speech.data.build import MANIFEST_FILE
 from noticewise.speech.evals.campaign import METRICS_DIR, SELECTION_FILE
 from noticewise.speech.evals.freeze import LEDGER_FILE
 from noticewise.speech.evals.latency import LATENCY_FILE
@@ -98,9 +99,32 @@ def block_setup(cfg: SpeechConfig) -> str:
                 status,
             ]
         )
-    return f"Languages: {', '.join(cfg.languages)}.\n\n" + table(
-        ["Key", "Role", "Weights", "Licence", "GB", "Languages", "Status"], rows
+    return (
+        f"Languages: {', '.join(cfg.languages)}.\n\n"
+        + table(["Key", "Role", "Weights", "Licence", "GB", "Languages", "Status"], rows)
+        + "\n\n"
+        + synthetic_checks_text(cfg)
     )
+
+
+def synthetic_checks_text(cfg: SpeechConfig) -> str:
+    """How many synthetic clips the checks rejected, and why (from the audio manifest)."""
+    manifest = _json(cfg.paths.audio / MANIFEST_FILE)
+    if manifest is None or "synthetic_checked" not in manifest:
+        return "Synthetic clips: not built yet."
+    checked, rejected = manifest["synthetic_checked"], manifest["synthetic_rejected"]
+    total = sum(rejected.values())
+    lo, hi = cfg.synthetic.checks.seconds_per_char
+    text = (
+        f"Synthetic clips: {checked} checked, {total} rejected and never used "
+        f"(length {lo:g}-{hi:g} s per spoken character plus "
+        f"{cfg.synthetic.checks.pad_s:g} s; entities read back by any of "
+        f"{', '.join(cfg.synthetic.checks.asr)})."
+    )
+    if not rejected:
+        return text
+    rows = [[*key.split("/"), str(n)] for key, n in rejected.items()]
+    return text + "\n\n" + table(["Split", "Language", "Kind", "Reason", "Rejected"], rows)
 
 
 def block_end_to_end() -> str:

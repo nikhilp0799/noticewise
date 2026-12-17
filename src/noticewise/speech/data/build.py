@@ -5,10 +5,13 @@ Steps (each a DVC stage):
 1. ``script``: ``prompts.jsonl`` from the 2C notices of val and test, plus a readable
    recording script per split and language (``scripts/<split>_<lang>.md``);
 2. ``sources``: synthetic voices, ingested recordings, public sets and noise, each
-   optional (a source whose folder is empty adds nothing);
+   optional (a source whose folder is empty adds nothing). Every synthetic clip is checked
+   (``checks``); rejected clips go to ``rejected/synthetic/`` and every verdict, with its
+   reason, to ``synthetic_checks.jsonl``;
 3. ``conditions``: ``utterances.jsonl``, ``noise.jsonl``, ``conditions.jsonl`` and
-   ``audio_manifest.json`` with counts per split, source and language, and the leak check
-   (no speaker and no noise file in two splits). A leak stops the build.
+   ``audio_manifest.json`` with counts per split, source and language, the synthetic
+   rejections, and the leak check (no speaker and no noise file in two splits). A leak, or
+   a synthetic utterance without a passing check, stops the build.
 
 ``load_condition`` rebuilds the audio of one condition (the clean file, mixed with its noise
 at its SNR and seed), so mixed audio is never stored.
@@ -18,7 +21,7 @@ from __future__ import annotations
 
 import json
 from collections import Counter
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any, Final, Literal
@@ -28,6 +31,7 @@ from noticewise.data.dataset.config import load_dataset_config
 from noticewise.data.schema import Notice
 from noticewise.speech.audio import mix_at_snr, read_wav, resample
 from noticewise.speech.config import SpeechConfig
+from noticewise.speech.data.checks import ClipCheck, ClipRules, Transcribe, rejection_counts
 from noticewise.speech.data.corpus import (
     CONDITIONS_FILE,
     PROMPTS_FILE,
@@ -54,6 +58,8 @@ from noticewise.speech.schema import IN_RATE, Audio
 NOISE_FILE: Final = "noise.jsonl"
 MANIFEST_FILE: Final = "audio_manifest.json"
 FLAGS_FILE: Final = "ingest_flags.jsonl"
+SYNTH_CHECKS_FILE: Final = "synthetic_checks.jsonl"
+REJECTED_DIR: Final = "rejected/synthetic"
 
 
 class AudioBuildError(Exception):
@@ -117,11 +123,32 @@ def synthetic_voices(cfg: SpeechConfig, key: str) -> dict[str, dict[str, Literal
     }
 
 
+def clip_rules(cfg: SpeechConfig) -> ClipRules:
+    checks = cfg.synthetic.checks
+    return ClipRules(checks.seconds_per_char, checks.pad_s, checks.asr)
+
+
 @dataclass(frozen=True)
 class Synth:
+    """The voices model and the checks its clips must pass (``validators`` by ASR key)."""
+
     key: str
     speak: Speak
     voices: dict[str, dict[str, Literal["val", "test"]]]
+    rules: ClipRules
+    validators: Mapping[str, Transcribe]
+
+
+@dataclass(frozen=True)
+class Sources:
+    utterances: list[Utterance]
+    noise: list[NoiseFile]
+    flags: list[Flag]
+    checks: list[ClipCheck]
+
+
+def read_checks(audio_dir: Path) -> list[ClipCheck]:
+    return [ClipCheck.from_json(r) for r in read_jsonl(audio_dir / SYNTH_CHECKS_FILE)]
 
 
 def run_sources(
@@ -129,17 +156,31 @@ def run_sources(
     *,
     synth: Synth | None = None,
     public: Callable[[], list[Utterance]] | None = None,
-) -> tuple[list[Utterance], list[NoiseFile], list[Flag]]:
+) -> Sources:
     audio = cfg.paths.audio
     prompts = read_prompts(audio)
     if not prompts:
         raise AudioBuildError("no prompts: run the script step first")
     by_id = {p.prompt_id: p for p in prompts}
     utterances, flags = ingest_recordings(cfg.paths.recordings, audio / "human", by_id)
+    checks: list[ClipCheck] = []
     if synth is not None:
-        utterances += synthesize_prompts(
-            prompts, synth.speak, synth.key, synth.voices, audio / "synthetic"
+        missing = [k for k in synth.rules.validators if k not in synth.validators]
+        if missing:
+            raise AudioBuildError(f"no validator ASR loaded for {missing}")
+        previous = {(c.speaker, c.prompt_id): c for c in read_checks(audio)}
+        made, checks = synthesize_prompts(
+            prompts,
+            synth.speak,
+            synth.key,
+            synth.voices,
+            audio / "synthetic",
+            rules=synth.rules,
+            validators=synth.validators,
+            rejected=audio / REJECTED_DIR,
+            previous=previous,
         )
+        utterances += made
     if public is not None:
         utterances += public()
     noise = read_noise(
@@ -149,22 +190,43 @@ def run_sources(
         salt=cfg.noise.salt,
         val_fraction=cfg.noise.val_fraction,
     )
-    return utterances, noise, flags
+    return Sources(utterances, noise, flags, checks)
 
 
-def run_conditions(
-    cfg: SpeechConfig, utterances: list[Utterance], noise: list[NoiseFile], flags: list[Flag]
-) -> dict[str, Any]:
+def unchecked_synthetic(utterances: Iterable[Utterance], checks: Iterable[ClipCheck]) -> list[str]:
+    """Synthetic utterances without a passing check of their exact audio (should be none)."""
+    passed = {(c.speaker, c.prompt_id, c.sha256) for c in checks if c.passed}
+    return sorted(
+        u.utt_id
+        for u in utterances
+        if u.source == "synthetic" and (u.speaker, u.prompt_id, u.sha256) not in passed
+    )
+
+
+def run_conditions(cfg: SpeechConfig, sources: Sources) -> dict[str, Any]:
     audio = cfg.paths.audio
+    utterances, noise, flags, checks = (
+        sources.utterances,
+        sources.noise,
+        sources.flags,
+        sources.checks,
+    )
     leaked = leaks(utterances, noise)
     if leaked:
         raise AudioBuildError(f"speakers or noise files in two splits: {leaked[:10]}")
+    unchecked = unchecked_synthetic(utterances, checks)
+    if unchecked:
+        raise AudioBuildError(f"synthetic clips without a passing check: {unchecked[:10]}")
     utterances = sorted(utterances, key=lambda u: u.utt_id)
     conditions = conditions_for(utterances, noise, cfg.noise.snr_db, cfg.noise.categories)
     write_jsonl(audio / UTTERANCES_FILE, (u.to_json() for u in utterances))
     write_jsonl(audio / NOISE_FILE, (asdict(n) for n in noise))
     write_jsonl(audio / CONDITIONS_FILE, (c.to_json() for c in conditions))
     write_jsonl(audio / FLAGS_FILE, (asdict(f) for f in flags))
+    write_jsonl(
+        audio / SYNTH_CHECKS_FILE,
+        (c.to_json() for c in sorted(checks, key=lambda c: (c.speaker, c.prompt_id))),
+    )
     counts = Counter(f"{u.split}/{u.source}/{u.language}/{u.set}" for u in utterances)
     manifest = {
         "utterances": dict(sorted(counts.items())),
@@ -179,6 +241,8 @@ def run_conditions(
         "noise_files": dict(sorted(Counter(f"{n.split}/{n.category}" for n in noise).items())),
         "conditions": len(conditions),
         "flagged_recordings": len(flags),
+        "synthetic_checked": len(checks),
+        "synthetic_rejected": rejection_counts(checks),
         "leaks": leaked,
     }
     (audio / MANIFEST_FILE).write_text(

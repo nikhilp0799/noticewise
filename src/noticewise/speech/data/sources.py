@@ -6,7 +6,9 @@
   and their ingested copies are deleted. Ingest checks each file (readable, length,
   silence, clipping, speaking rate) and skips and lists the ones that fail.
 - **Synthetic voices**: a TTS model that is not a candidate reads the prompts; each voice is
-  a speaker, and voices go to val or test by a salted hash.
+  a speaker, and voices go to val or test by a salted hash. Every clip is checked (length
+  for its text, and an ASR round trip of its entities: ``checks``) and a failing clip is
+  rejected, kept apart and never listed.
 - **Public sets**: Multilingual LibriSpeech (OpenSLR layout: ``transcripts.txt`` and
   ``audio/<speaker>/<book>/<utt>.flac``) and FLEURS (``<lang>/test.tsv`` and
   ``<lang>/audio/test/``), read from local downloads.
@@ -17,7 +19,7 @@
 from __future__ import annotations
 
 import shutil
-from collections.abc import Callable, Iterable, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
@@ -31,9 +33,11 @@ from noticewise.speech.audio import (
     clipped_fraction,
     dbfs,
     read_audio,
+    read_wav,
     resample,
     write_wav,
 )
+from noticewise.speech.data.checks import ClipCheck, ClipRules, Transcribe, check_clip
 from noticewise.speech.data.corpus import (
     NoiseFile,
     Utterance,
@@ -188,28 +192,60 @@ def synthesize_prompts(
     model_key: str,
     voices: dict[str, dict[str, Literal["val", "test"]]],
     out: Path,
-) -> list[Utterance]:
-    """Each prompt read by one voice of its own split (chosen by a hash of the prompt)."""
-    utterances = []
+    *,
+    rules: ClipRules,
+    validators: Mapping[str, Transcribe],
+    rejected: Path,
+    previous: Mapping[tuple[str, str], ClipCheck] | None = None,
+) -> tuple[list[Utterance], list[ClipCheck]]:
+    """Each prompt read by one voice of its own split (chosen by a hash of the prompt),
+    checked (``checks.check_clip``) before it may become an utterance.
+
+    A new clip is written under ``rejected`` and moves to ``out`` only once it passes, so
+    no unchecked clip is ever in the dataset folder. A clip already on disk is not spoken
+    again; its stored result (``previous``) is reused when made under the same rules for
+    the same audio, and it is checked again otherwise (and moved if its verdict changes).
+    """
+    previous = previous or {}
+    utterances: list[Utterance] = []
+    checks: list[ClipCheck] = []
     for p in prompts:
         pool = sorted(v for v, s in voices[p.language].items() if s == p.split)
         voice = pool[int(hash_unit("voice", p.prompt_id) * len(pool))]
         speaker = f"{model_key}-{p.language}-{voice_slug(voice)}"
         dest = out / speaker / f"{p.prompt_id}.wav"
-        if not dest.is_file():
-            write_wav(dest, resample(speak(p.text, p.language, voice), IN_RATE))
-        audio_seconds = (dest.stat().st_size - 44) / (2 * IN_RATE)
-        utterances.append(
-            Utterance.from_prompt(
-                p,
-                source="synthetic",
-                speaker=speaker,
-                path=dest.relative_to(out.parent).as_posix(),
-                sha256=file_sha256(dest),
-                seconds=audio_seconds,
+        held = rejected / speaker / f"{p.prompt_id}.wav"
+        if dest.is_file():
+            current = dest
+        elif held.is_file():
+            current = held
+        else:
+            write_wav(held, resample(speak(p.text, p.language, voice), IN_RATE))
+            current = held
+        audio = read_wav(current)
+        sha = file_sha256(current)
+        result = previous.get((speaker, p.prompt_id))
+        if result is None or result.rules != rules.key or result.sha256 != sha:
+            result = check_clip(
+                p, audio, speaker=speaker, sha256=sha, rules=rules, validators=validators
             )
-        )
-    return utterances
+        checks.append(result)
+        target = dest if result.passed else held
+        if current != target:
+            target.parent.mkdir(parents=True, exist_ok=True)
+            current.replace(target)
+        if result.passed:
+            utterances.append(
+                Utterance.from_prompt(
+                    p,
+                    source="synthetic",
+                    speaker=speaker,
+                    path=dest.relative_to(out.parent).as_posix(),
+                    sha256=sha,
+                    seconds=audio.seconds,
+                )
+            )
+    return utterances, checks
 
 
 # ------------------------------------------------------------------------- public sets

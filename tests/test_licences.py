@@ -152,6 +152,29 @@ def test_mlx_audio_is_apple_silicon_only_and_pinned() -> None:
 # through the 2C question code. Product modules may not import that tooling either: the
 # closure below follows every import into it.
 
+# ------------------------------------------------------------------------- model weights
+
+
+def test_synthetic_voice_weights_are_recorded_and_contained() -> None:
+    """The voices model's weights licence is checked by hand (its tag can be wrong), and
+    non-commercial weights may only make evaluation data, never serve the product."""
+    from noticewise.speech.config import load_speech_config
+
+    weights = inventory()["model_weights"]
+    cfg = load_speech_config(root=REPO_ROOT)
+    voices = [k for k, m in cfg.models.items() if m.role == "synth_voices"]
+    assert voices
+    for key in voices:
+        entry, model = weights[key], cfg.model(key)
+        assert (entry["repo"], entry["licence"]) == (model.repo, model.licence)
+        assert {"upstream", "checked", "evidence", "use"} <= set(entry)
+    non_commercial = {k for k, m in cfg.models.items() if re.search(r"\bNC\b", m.licence)}
+    assert non_commercial <= set(voices), (
+        f"non-commercial weights outside synth_voices: {non_commercial}"
+    )
+    assert cfg.model("omnivoice").licence == "CC-BY-NC"
+
+
 PRODUCT_PACKAGES = ("api", "workers", "agents", "tools", "speech", "serving")
 TOOLING = {
     "noticewise.speech.data": "builds the speech datasets from the 2C notices",

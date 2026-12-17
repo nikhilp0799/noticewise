@@ -21,12 +21,14 @@ from noticewise.speech.audio import write_wav
 from noticewise.speech.config import SpeechConfig, load_speech_config
 from noticewise.speech.data.build import (
     Synth,
+    clip_rules,
     read_prompts,
     run_conditions,
     run_script,
     run_sources,
 )
-from noticewise.speech.fake import encode
+from noticewise.speech.data.checks import TONE_SECONDS_PER_CHAR
+from noticewise.speech.fake import ToneRecognizer, encode
 from noticewise.speech.schema import IN_RATE, Audio
 from tests.conftest import REPO_ROOT
 from tests.fixtures.dataset import Built
@@ -48,6 +50,23 @@ def tone_speak(text: str, lang: str, voice: str) -> Audio:
     return encode(text, IN_RATE)
 
 
+def tone_heard(audio: Audio, lang: str) -> str:
+    del lang
+    return ToneRecognizer().transcribe(audio, "en").text
+
+
+def tone_synth(cfg: SpeechConfig) -> Synth:
+    """Tone voices with error-free tone validators: every clip passes its checks."""
+    rules = clip_rules(cfg)
+    return Synth(
+        "tone",
+        tone_speak,
+        TONE_VOICES,  # type: ignore[arg-type]
+        rules,
+        dict.fromkeys(rules.validators, tone_heard),
+    )
+
+
 def speech_config_raw(base: Path, dataset: Path) -> dict[str, Any]:
     raw = yaml.safe_load((REPO_ROOT / "configs" / "speech.yaml").read_text(encoding="utf-8"))
     raw.pop("frozen", None)
@@ -64,6 +83,7 @@ def speech_config_raw(base: Path, dataset: Path) -> dict[str, Any]:
     raw["noise"]["snr_db"] = [10, 0]
     raw["latency"] = {"utterances": 2, "cooldown_s": 0}
     raw["selection"]["bootstrap_resamples"] = 200
+    raw["synthetic"]["checks"]["seconds_per_char"] = list(TONE_SECONDS_PER_CHAR)
     return raw
 
 
@@ -129,11 +149,7 @@ def make_speech_ws(base: Path, built: Built) -> SpeechWorkspace:
     write_noise(cfg.paths.noise)
     run_script(cfg, REPO_ROOT)
     write_recordings(cfg)
-    utterances, noise, flags = run_sources(
-        cfg,
-        synth=Synth("tone", tone_speak, TONE_VOICES),  # type: ignore[arg-type]
-    )
-    manifest = run_conditions(cfg, utterances, noise, flags)
+    manifest = run_conditions(cfg, run_sources(cfg, synth=tone_synth(cfg)))
     return SpeechWorkspace(base, config_file, cfg, manifest)
 
 

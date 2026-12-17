@@ -7,6 +7,7 @@ place real models are loaded; tests replace it with the fakes.
 from __future__ import annotations
 
 import json
+from dataclasses import replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Annotated, Literal
 
@@ -15,7 +16,9 @@ import typer
 from noticewise.config import ConfigError, find_project_root
 
 if TYPE_CHECKING:
+    from noticewise.speech.asr import Recognizer
     from noticewise.speech.config import SpeechConfig
+    from noticewise.speech.data.checks import Transcribe
     from noticewise.speech.data.sources import Speak
     from noticewise.speech.evals.run import Toolkit
     from noticewise.speech.schema import Audio
@@ -84,34 +87,56 @@ def build_audio_cmd(
         bool, typer.Option("--fake", help="Synthesise with tone voices (no model; tests).")
     ] = False,
 ) -> None:
-    """Ingest recordings, synthesise prompts, read noise; write the utterance manifest."""
+    """Ingest recordings, synthesise and check prompts, read noise; write the manifest."""
     from noticewise.speech.data.build import (
         AudioBuildError,
         Synth,
+        clip_rules,
         run_conditions,
         run_sources,
         synthetic_voices,
     )
+    from noticewise.speech.data.checks import TONE_SECONDS_PER_CHAR
     from noticewise.speech.data.sources import SourceError
+    from noticewise.speech.fake import ToneRecognizer
 
     try:
         cfg, root = _load(config)
         synth = None
+        rules = clip_rules(cfg)
         if fake:
             voices = {lang: {"tone-a": "val", "tone-b": "test"} for lang in cfg.languages}
-            synth = Synth("tone", _speaker(None), voices)  # type: ignore[arg-type]
-        elif synthetic:
+            tone = _transcriber(ToneRecognizer())
+            synth = Synth(
+                "tone",
+                _speaker(None),
+                voices,  # type: ignore[arg-type]
+                replace(rules, seconds_per_char=TONE_SECONDS_PER_CHAR),
+                dict.fromkeys(rules.validators, tone),
+            )
+        elif synthetic:  # pragma: no cover - real models
+            kit = toolkit_factory(cfg, root)
             key = next(k for k, m in cfg.models.items() if m.role == "synth_voices")
             synth = Synth(
                 key,
-                _speaker(toolkit_factory(cfg, root).synthesizer(key)),
+                _speaker(kit.synthesizer(key)),
                 synthetic_voices(cfg, key),
+                rules,
+                {k: _transcriber(kit.recognizer(k, False)) for k in rules.validators},
             )
-        utterances, noise, flags = run_sources(cfg, synth=synth)
-        manifest = run_conditions(cfg, utterances, noise, flags)
+        manifest = run_conditions(cfg, run_sources(cfg, synth=synth))
     except (ConfigError, AudioBuildError, SourceError) as exc:
         raise _fail(exc) from exc
     typer.echo(json.dumps(manifest, indent=2, sort_keys=True))
+
+
+def _transcriber(recognizer: Recognizer) -> Transcribe:
+    from noticewise.speech.numbers import as_lang
+
+    def run(audio: Audio, lang: str) -> str:
+        return recognizer.transcribe(audio, as_lang(lang)).text
+
+    return run
 
 
 def _speaker(synthesizer: Synthesizer | None) -> Speak:
