@@ -183,6 +183,15 @@ def test_the_report(campaign: SpeechWorkspace) -> None:
     assert "Unparseable (no value)" in text
     assert "kokoro" not in text.lower()
     assert "Synthetic clips: " in text
+    # Headlines are real recordings only; synthetic rows follow, marked secondary.
+    headline = text.split("## Headline")[1].split("## Entities")[0]
+    assert "Headline: real recordings only" in headline
+    cascade = headline.split("**End to end")[0]
+    real, secondary = cascade.split("synthetic voices (secondary, not a headline result)")
+    assert "recorded people" in real
+    assert "synthetic voices |" not in real.replace("Synthetic voices are secondary", "")
+    assert "recorded people" not in secondary
+    assert "By spoken form, synthetic voices (secondary" in text
     assert "0 rejected and never used" in text
     assert update_report(path, blocks) == text  # stable
 

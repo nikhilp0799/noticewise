@@ -193,15 +193,21 @@ splits:
 synthetic:
   voices_per_split: { val: 2, test: 2 }
   # Every clip is checked before it enters the dataset (speech/data/checks.py, decision 3
-  # of the 2026-12-15 review). Its length must lie between chars x min and chars x max +
-  # pad seconds (chars: characters spoken, spaces excluded; speech runs near 0.07 s per
-  # character, so this allows about half to twice that pace, plus silence at the ends),
-  # and one of the validator ASRs (two families, tried in order) must read its entities
-  # back exactly. Set before any clip was made; never tuned on test.
+  # of the 2026-12-15 review, refined 2026-12-16). Its length must lie between chars x min
+  # and chars x max + pad seconds (chars: characters spoken, spaces excluded; speech runs
+  # near 0.07 s per character, so this allows about half to twice that pace, plus silence
+  # at the ends). Every validator ASR (two families) transcribes it, and at least one must
+  # read it back: an entity's value exactly, a document's name whole, and a question with
+  # no entity within max_wer (loose: catches garbled speech, not recogniser slips; plan,
+  # decision 2 of 2026-12-16). A voice x language rejecting more than flag_rejection_rate
+  # of its clips is flagged in the manifest and the report. Set before any clip was made;
+  # never tuned on test.
   checks:
     seconds_per_char: [0.035, 0.15]
     pad_s: 1.0
     asr: [whisper_turbo, parakeet_v3]
+    max_wer: 0.5
+    flag_rejection_rate: 0.10
 
 selection:
   bootstrap_resamples: 1000

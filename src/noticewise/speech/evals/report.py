@@ -108,23 +108,52 @@ def block_setup(cfg: SpeechConfig) -> str:
 
 
 def synthetic_checks_text(cfg: SpeechConfig) -> str:
-    """How many synthetic clips the checks rejected, and why (from the audio manifest)."""
+    """The synthetic clip checks, from the audio manifest: rejections by reason, each
+    validator's own pass rate, and rejections per voice and language, with flags."""
     manifest = _json(cfg.paths.audio / MANIFEST_FILE)
     if manifest is None or "synthetic_checked" not in manifest:
         return "Synthetic clips: not built yet."
+    checks = cfg.synthetic.checks
     checked, rejected = manifest["synthetic_checked"], manifest["synthetic_rejected"]
-    total = sum(rejected.values())
-    lo, hi = cfg.synthetic.checks.seconds_per_char
-    text = (
-        f"Synthetic clips: {checked} checked, {total} rejected and never used "
-        f"(length {lo:g}-{hi:g} s per spoken character plus "
-        f"{cfg.synthetic.checks.pad_s:g} s; entities read back by any of "
-        f"{', '.join(cfg.synthetic.checks.asr)})."
-    )
-    if not rejected:
-        return text
-    rows = [[*key.split("/"), str(n)] for key, n in rejected.items()]
-    return text + "\n\n" + table(["Split", "Language", "Kind", "Reason", "Rejected"], rows)
+    lo, hi = checks.seconds_per_char
+    parts = [
+        f"Synthetic clips: {checked} checked, {sum(rejected.values())} rejected and never "
+        f"used (length {lo:g}-{hi:g} s per spoken character plus {checks.pad_s:g} s; read "
+        f"back by any of {', '.join(checks.asr)}: entities exactly, questions without one "
+        f"within WER {checks.max_wer:g})."
+    ]
+    parts += [f"**Flag:** {flag}" for flag in manifest.get("synthetic_flags", [])]
+    if rejected:
+        rows = [[*key.split("/"), str(n)] for key, n in rejected.items()]
+        parts.append(table(["Split", "Language", "Kind", "Reason", "Rejected"], rows))
+    validators = manifest.get("synthetic_validators", {})
+    if validators:
+        rows = [
+            [*key.split("/"), pct(v["rate"]), f"{v['read_back']} of {v['transcribed']}"]
+            for key, v in validators.items()
+        ]
+        parts.append(
+            "Each validator on its own (clips of the right length):\n\n"
+            + table(["Validator", "Language", "Read back", "Clips"], rows)
+        )
+    voices = manifest.get("synthetic_by_voice", {})
+    if voices:
+        rows = [
+            [
+                speaker,
+                v["language"],
+                pct(v["rate"]),
+                f"{v['rejected']} of {v['checked']}",
+                "over the limit" if v["flagged"] else "",
+            ]
+            for speaker, v in voices.items()
+        ]
+        parts.append(
+            f"Rejections per voice and language (flagged over "
+            f"{checks.flag_rejection_rate:.0%}; rejected prompts are not synthesised "
+            "again):\n\n" + table(["Voice", "Language", "Rejected", "Clips", "Flag"], rows)
+        )
+    return "\n\n".join(parts)
 
 
 def block_end_to_end() -> str:
@@ -183,6 +212,32 @@ def block_selection(cfg: SpeechConfig) -> str:
     return "\n\n".join(parts)
 
 
+REAL_ONLY: Final = (
+    "Headline: real recordings only (recorded people, public read speech, FLEURS). "
+    "Synthetic voices are secondary: they add volume for intent and entities, and are "
+    "never pooled with real speech or used as a headline result."
+)
+NO_REAL: Final = "No real recordings in this run yet."
+
+
+def split_sources(by: Mapping[str, Any]) -> tuple[dict[str, Any], dict[str, Any]]:
+    """(real, synthetic) groups of a breakdown keyed ``.../source``."""
+    real = {k: v for k, v in by.items() if k.rsplit("/", 1)[-1] != "synthetic"}
+    synthetic = {k: v for k, v in by.items() if k.rsplit("/", 1)[-1] == "synthetic"}
+    return real, synthetic
+
+
+def _two_tables(title: str, by: Mapping[str, Any], heads: list[str], names: tuple[str, ...]) -> str:
+    """The real rows under ``title``, then the synthetic rows, marked secondary."""
+    real, synthetic = split_sources(by)
+    out = f"**{title}**\n\n" + (table(heads, _metric_rows(real, names)) if real else NO_REAL)
+    if synthetic:
+        out += f"\n\n*{title}, synthetic voices (secondary, not a headline result)*\n\n" + table(
+            heads, _metric_rows(synthetic, names)
+        )
+    return out
+
+
 def _metric_rows(by: Mapping[str, Any], names: tuple[str, ...]) -> list[list[str]]:
     out = []
     for key, m in by.items():
@@ -205,8 +260,10 @@ def block_headline(cfg: SpeechConfig) -> str:
         "wer",
     )
     parts = [
-        "**Cascade** (language / noise / source)\n\n"
-        + table(
+        REAL_ONLY,
+        _two_tables(
+            "Cascade (language / noise / source)",
+            cascade["by_language_snr_source"],
             [
                 "Group",
                 "Wrong values spoken",
@@ -216,16 +273,16 @@ def block_headline(cfg: SpeechConfig) -> str:
                 "WER",
                 "n",
             ],
-            _metric_rows(cascade["by_language_snr_source"], names),
-        )
+            names,
+        ),
     ]
     if e2e is not None:
-        names_e2e = ("wrong_values_spoken", "answer_accuracy")
         parts.append(
-            "**End to end** (Voxtral-Mini-3B + TTS)\n\n"
-            + table(
+            _two_tables(
+                "End to end (Voxtral-Mini-3B + TTS)",
+                e2e["by_language_snr_source"],
                 ["Group", "Wrong values spoken", "Answer accuracy", "n"],
-                _metric_rows(e2e["by_language_snr_source"], names_e2e),
+                ("wrong_values_spoken", "answer_accuracy"),
             )
         )
     return "\n\n".join(parts)
@@ -237,17 +294,19 @@ def block_entities(cfg: SpeechConfig) -> str:
         return "Not run yet."
     names = ("entity_accuracy", "wrong_entities_passed", "entity_unparseable")
     heads = ["Entity accuracy", "Wrong entities passed", "Unparseable (no value)", "n"]
-    return (
-        "**By kind**\n\n"
-        + table(
-            ["Language / kind / source", *heads],
-            _metric_rows(cascade["entities_by_kind"], names),
-        )
-        + "\n\n**By spoken form**\n\n"
-        + table(
-            ["Language / form", *heads],
-            _metric_rows(cascade["entities_by_style"], names),
-        )
+    return "\n\n".join(
+        [
+            REAL_ONLY,
+            _two_tables(
+                "By kind", cascade["entities_by_kind"], ["Language / kind / source", *heads], names
+            ),
+            _two_tables(
+                "By spoken form",
+                cascade["entities_by_style"],
+                ["Language / form / source", *heads],
+                names,
+            ),
+        ]
     )
 
 
