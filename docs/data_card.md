@@ -191,9 +191,13 @@ only). It is built by `noticewise speech script` and `build-audio`; see
 - **Synthetic voices** (OmniVoice, not a candidate model) read the prompts; each voice is a
   speaker, assigned to val or test by a salted hash. Always labelled synthetic.
   - Each clip is checked before it enters: its length must fit its text, and Whisper or
-    Parakeet must read its entities back exactly. Failing clips are rejected with the
-    reason (`synthetic_checks.jsonl`), counted in `audio_manifest.json`, and never enter
+    Parakeet must read it back (entities exactly; a question with no entity within a word
+    error rate of 0.5). Failing clips are rejected with the reason
+    (`synthetic_checks.jsonl`), counted in `audio_manifest.json` (with each validator's
+    pass rate, and a flag for any voice and language over 10 % rejected), and never enter
     any split.
+  - Synthetic results are secondary: headline speech metrics come from real recordings
+    only.
   - OmniVoice's weights are CC-BY-NC (its code is Apache-2.0; checked 2026-12-16), so
     these clips are non-commercial evaluation data, kept local and never published.
 - **Recorded people:** consenting adults only, under the

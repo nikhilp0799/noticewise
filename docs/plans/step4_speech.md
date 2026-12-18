@@ -1,7 +1,7 @@
 # Step 4 — Speech in and out (plan)
 
 - **Status:** accepted with changes (2026-12-13); code, tests and fakes built; review
-  decisions of 2026-12-14 and 2026-12-15 built (below). No evaluation has run on a real
+  decisions of 2026-12-14, 2026-12-15 and 2026-12-16 built (below). No evaluation has run on a real
   model: model runs wait for the photo shoot and the Step 3 test campaign. Deferred items
   are in [../followups.md](../followups.md). Two short smoke runs only (the
   adapters on 2026-12-13, the Voxtral worker environment on 2026-12-14).
@@ -167,10 +167,11 @@ Everything else in "Decisions to review" was accepted as recommended.
        the word-error-rate normalisation, so "thirty" matches "30".
      - A question with no entity has nothing to recover; its transcript is kept for
        review.
-   - **Validators:** Whisper large-v3-turbo, then Parakeet-TDT-0.6B-v3 (two families). A
+   - **Validators:** Whisper large-v3-turbo and Parakeet-TDT-0.6B-v3 (two families). A
      clip passes when either recovers its entities. Both are candidates elsewhere, and
      keeping only the clips one ASR reads right would flatter that ASR on synthetic audio.
-     A clip neither can read is the voice's fault. The first success ends the round trip.
+     A clip neither can read is the voice's fault. (Since 2026-12-16 both always run, to
+     give each one's pass rate; see below.)
    - **Rejected clips** stay in `data/audio/rejected/synthetic/` and are never listed as
      utterances of any split. Every verdict, with its reason, the transcripts and the
      rules' key, goes to `synthetic_checks.jsonl`. Rejections are counted in
@@ -200,6 +201,47 @@ Everything else in "Decisions to review" was accepted as recommended.
        rebuilt with other weights (followups item 16).
 4. **[../followups.md](../followups.md)** lists every deferred item, with where it came
    from, why it waits and what unblocks it. CLAUDE.md requires keeping it current.
+
+## Decisions on review (2026-12-16), and what was built
+
+1. **Either validator may pass a clip: accepted.**
+   - **Each validator's own pass rate is reported.** Both validators now transcribe every
+     clip of the right length (before, the first success ended the round trip, so the
+     second validator's rate was unknown). The rates are in `audio_manifest.json`
+     (`synthetic_validators`, by validator and language) and in the report's setup block.
+     Every transcript's WER against the prompt is recorded in `synthetic_checks.jsonl`.
+   - **Synthetic results are secondary in the report.** The headline and entity tables
+     show real recordings only: recorded people, public read speech and FLEURS. The
+     synthetic-voice rows follow in their own table, marked "secondary, not a headline
+     result". If a run has no real recordings, the headline says so and never falls back
+     to synthetic rows.
+   - **Found while doing this:** the entity "by spoken form" breakdown was keyed by
+     language and form only, so it pooled synthetic and recorded speech. It is now keyed
+     by source too, like every other breakdown.
+2. **Questions with no entity get a loose transcript check:** at least one validator must
+   transcribe the question within **WER 0.5** of its text. Failures are rejected with
+   reason `wer` and counted like the others.
+   - **What it catches:** clips whose words are wrong, such as babble, another sentence,
+     a clip cut to half or a run of skipped words. On such a clip an intent result would
+     measure the voice, not the recogniser.
+   - **Why 0.5 and not lower:** strong recognisers make few errors on clean synthetic
+     speech, but the questions are short (about 5 to 20 words) and the Spanish ones are
+     machine-written. Two slips in a 6-word question already give 0.33. At 0.5, half the
+     words must be wrong for both validators at once. Ordinary slips on intelligible
+     speech do not do that; garbled or wrong speech does.
+   - **Why not tighter:** both validators are candidates, and a tighter limit keeps only
+     the clips they find easy, which flatters them on synthetic audio and biases the
+     synthetic set toward easy speech.
+   - **Limits of the check:**
+     - The shortest questions are the most exposed: in a 5-word question, 3 slips fail.
+       The recorded per-clip WER lets that be checked later without retuning on test.
+     - Entity prompts and questions naming a document keep their exact checks instead.
+   - **Not tuned:** the value was set before any clip existed.
+3. **No retry for rejected clips: accepted.** Rejections are also counted per voice and
+   language (a synthetic speaker), and any rate over **10 %** is flagged automatically
+   in `audio_manifest.json` (`synthetic_flags`, with `synthetic_by_voice`) and at the top
+   of the report's synthetic-clip summary. A rejected prompt is not synthesised again,
+   so a voice that loses many prompts leaves a hole the flag makes visible.
 
 ## Implementation notes (2026-12-13)
 
@@ -684,7 +726,9 @@ Selection, bootstrap, freeze and ledger code is shared with Step 3 by moving it 
   back to text (cascade turn and session); calibration on val; counts per language.
 - **Synthetic clip checks:** a runaway or cut clip fails its length; a wrong, ambiguous,
   missed or unparseable value fails the round trip; either validator may recover it; a
-  document must be heard whole. Rejected clips are kept apart, counted and never listed;
+  document must be heard whole; a question with no entity must be within WER 0.5 for one
+  validator. Each validator's pass rate and each voice and language's rejection rate are
+  counted, with a flag over 10 %. Synthetic rows never reach the report's headline. Rejected clips are kept apart, counted and never listed;
   a smuggled or unchecked synthetic utterance stops the build; verdicts are reused, and
   re-checked when the rules change.
 - **Model weights:** every synthetic-voice model has its weights licence recorded and

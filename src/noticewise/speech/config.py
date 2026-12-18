@@ -171,6 +171,8 @@ class SyntheticChecks(_Frozen):
     seconds_per_char: tuple[float, float]
     pad_s: float = Field(ge=0)
     asr: tuple[str, ...] = Field(min_length=1)
+    max_wer: float = Field(gt=0)
+    flag_rejection_rate: float = Field(gt=0, lt=1)
 
     @field_validator("seconds_per_char")
     @classmethod

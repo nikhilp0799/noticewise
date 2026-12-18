@@ -149,6 +149,7 @@ def run_metrics(rows: Sequence[Row], cfg: SpeechConfig) -> dict[str, Any]:
             sel,
             "language",
             "style",
+            "source",  # never pooled across sources (synthetic is secondary)
             names=ENTITY_METRICS,
         ),
         "intent": breakdown(

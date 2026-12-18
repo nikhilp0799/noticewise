@@ -10,7 +10,8 @@ Steps (each a DVC stage):
    reason, to ``synthetic_checks.jsonl``;
 3. ``conditions``: ``utterances.jsonl``, ``noise.jsonl``, ``conditions.jsonl`` and
    ``audio_manifest.json`` with counts per split, source and language, the synthetic
-   rejections, and the leak check (no speaker and no noise file in two splits). A leak, or
+   rejections (by reason, per validator, and per voice and language, with a flag over the
+   configured rate), and the leak check (no speaker and no noise file in two splits). A leak, or
    a synthetic utterance without a passing check, stops the build.
 
 ``load_condition`` rebuilds the audio of one condition (the clean file, mixed with its noise
@@ -31,7 +32,14 @@ from noticewise.data.dataset.config import load_dataset_config
 from noticewise.data.schema import Notice
 from noticewise.speech.audio import mix_at_snr, read_wav, resample
 from noticewise.speech.config import SpeechConfig
-from noticewise.speech.data.checks import ClipCheck, ClipRules, Transcribe, rejection_counts
+from noticewise.speech.data.checks import (
+    ClipCheck,
+    ClipRules,
+    Transcribe,
+    rejection_counts,
+    validator_rates,
+    voice_rates,
+)
 from noticewise.speech.data.corpus import (
     CONDITIONS_FILE,
     PROMPTS_FILE,
@@ -125,7 +133,7 @@ def synthetic_voices(cfg: SpeechConfig, key: str) -> dict[str, dict[str, Literal
 
 def clip_rules(cfg: SpeechConfig) -> ClipRules:
     checks = cfg.synthetic.checks
-    return ClipRules(checks.seconds_per_char, checks.pad_s, checks.asr)
+    return ClipRules(checks.seconds_per_char, checks.pad_s, checks.asr, checks.max_wer)
 
 
 @dataclass(frozen=True)
@@ -228,6 +236,7 @@ def run_conditions(cfg: SpeechConfig, sources: Sources) -> dict[str, Any]:
         (c.to_json() for c in sorted(checks, key=lambda c: (c.speaker, c.prompt_id))),
     )
     counts = Counter(f"{u.split}/{u.source}/{u.language}/{u.set}" for u in utterances)
+    by_voice, voice_flags = voice_rates(checks, cfg.synthetic.checks.flag_rejection_rate)
     manifest = {
         "utterances": dict(sorted(counts.items())),
         "speakers": dict(
@@ -243,6 +252,9 @@ def run_conditions(cfg: SpeechConfig, sources: Sources) -> dict[str, Any]:
         "flagged_recordings": len(flags),
         "synthetic_checked": len(checks),
         "synthetic_rejected": rejection_counts(checks),
+        "synthetic_validators": validator_rates(checks),
+        "synthetic_by_voice": by_voice,
+        "synthetic_flags": voice_flags,
         "leaks": leaked,
     }
     (audio / MANIFEST_FILE).write_text(

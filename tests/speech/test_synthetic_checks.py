@@ -36,6 +36,8 @@ from noticewise.speech.data.checks import (
     lost_entities,
     prompt_entities,
     rejection_counts,
+    validator_rates,
+    voice_rates,
 )
 from noticewise.speech.data.corpus import read_jsonl, read_utterances
 from noticewise.speech.data.scripts import Prompt
@@ -155,8 +157,12 @@ def test_any_validator_may_recover_the_entities() -> None:
         ("whisper_turbo", False),
         ("parakeet_v3", True),
     ]
-    first = check(p, audio, {"whisper_turbo": right, "parakeet_v3": never})
-    assert [h.asr for h in first.heard] == ["whisper_turbo"]  # the first success stops it
+    both = check(p, audio, {"whisper_turbo": right, "parakeet_v3": wrong})
+    assert both.passed
+    assert [h.asr for h in both.heard] == ["whisper_turbo", "parakeet_v3"]  # all of them run
+    assert both.heard[0].wer == 0.0
+    assert both.heard[1].wer is not None
+    assert both.heard[1].wer > 0
     neither = check(p, audio, {"whisper_turbo": wrong, "parakeet_v3": says("")})
     assert neither.reason == "round_trip"
     assert "whisper_turbo: date 2026-12-04: wrong" in neither.detail
@@ -184,9 +190,27 @@ def test_a_question_must_keep_its_document_whole() -> None:
     plain = prompt(kind="question", text="What is my case number?", qtype="case_number")
     plain = Prompt(**{**plain.to_json(), "entity_kind": None, "entity_value": None})
     assert prompt_entities(plain) == ()
-    result = check(plain, encode(plain.text, IN_RATE), {"whisper_turbo": says("what")})
-    assert result.passed  # nothing to recover: the transcript is kept for review
-    assert result.heard[0].text == "what"
+
+
+def test_a_question_without_entities_needs_a_loose_transcript() -> None:
+    plain = prompt(kind="question", text="What is my case number?", qtype="case_number")
+    plain = Prompt(**{**plain.to_json(), "entity_kind": None, "entity_value": None})
+    assert prompt_entities(plain) == ()
+    assert lost_entities(plain, "What is my case number?") is None
+    assert lost_entities(plain, "what is the case number") is None  # WER 0.4: a slip
+    assert lost_entities(plain, "What is my case number?", max_wer=0.5) is None
+    assert lost_entities(plain, "what") == "WER 0.80 over 0.5"  # garbled or cut off
+    assert lost_entities(plain, "") == "WER 1.00 over 0.5"  # silence: every word missed
+    assert lost_entities(plain, "what", max_wer=0.9) is None
+    audio = encode(plain.text, IN_RATE)
+    one = check(
+        plain, audio, {"whisper_turbo": says("what"), "parakeet_v3": says("what is my case number")}
+    )
+    assert one.passed
+    neither = check(plain, audio, {"whisper_turbo": says("what"), "parakeet_v3": says("cheese")})
+    assert neither.reason == "wer"
+    assert "whisper_turbo: WER 0.80 over 0.5" in neither.detail
+    assert [h.wer for h in neither.heard] == [0.8, 1.0]
 
 
 # ------------------------------------------------------------------------- the dataset
@@ -282,13 +306,17 @@ def test_the_build_counts_rejections_and_lists_none(
     run_script(cfg, REPO_ROOT)
     prompts = read_prompts(cfg.paths.audio)
     bad = {p.text for p in prompts if p.kind == "entity"}
+    # Parakeet also garbles a few questions that Whisper reads: they pass (either may),
+    # and the two validators get different pass rates.
+    garbled = {p.text for p in prompts if p.kind == "question"}
+    garbled = set(sorted(garbled)[:5])
     rules = clip_rules(cfg)
     synth = Synth(
         "tone",
         tone_speak,
         TONE_VOICES,  # type: ignore[arg-type]
         rules,
-        dict.fromkeys(rules.validators, _misheard(bad)),
+        {"whisper_turbo": _misheard(bad), "parakeet_v3": _misheard(bad | garbled)},
     )
     sources = run_sources(cfg, synth=synth)
     manifest = run_conditions(cfg, sources)
@@ -307,10 +335,32 @@ def test_the_build_counts_rejections_and_lists_none(
     )
     assert len(read_jsonl(cfg.paths.audio / SYNTH_CHECKS_FILE)) == len(prompts)
     assert (cfg.paths.audio / MANIFEST_FILE).is_file()
+    # Each validator's own pass rate, over every clip it transcribed.
+    rates = manifest["synthetic_validators"]
+    assert rates == validator_rates(sources.checks)
+    for lang in ("en", "es"):
+        whisper, parakeet = rates[f"whisper_turbo/{lang}"], rates[f"parakeet_v3/{lang}"]
+        n = len([p for p in prompts if p.language == lang])
+        assert whisper["transcribed"] == parakeet["transcribed"] == n
+        assert whisper["read_back"] == len(
+            [p for p in prompts if p.language == lang and p.kind == "question"]
+        )
+    assert sum(rates[f"parakeet_v3/{x}"]["read_back"] for x in ("en", "es")) == sum(
+        rates[f"whisper_turbo/{x}"]["read_back"] for x in ("en", "es")
+    ) - len([p for p in prompts if p.text in garbled])
+    # Every voice x language lost its entity prompts: well over 10 %, so all are flagged.
+    by_voice, flags = manifest["synthetic_by_voice"], manifest["synthetic_flags"]
+    assert set(by_voice) == {c.speaker for c in sources.checks}
+    assert all(v["flagged"] and v["rate"] > 0.10 for v in by_voice.values())
+    assert len(flags) == len(by_voice)
+    assert "over the 10% limit" in flags[0]
     shown = synthetic_checks_text(cfg)
     assert f"{len(prompts)} checked, {len(rejected)} rejected and never used" in shown
     assert "| round_trip |" in shown
     assert "whisper_turbo, parakeet_v3" in shown
+    assert shown.count("**Flag:**") == len(flags)
+    assert "Each validator on its own" in shown
+    assert "over the limit" in shown
     # A rejected clip slipped into the list stops the build, as does an unchecked one.
     clip = next(c for c in sources.checks if not c.passed)
     forged = next(u for u in listed if u.source == "synthetic")
@@ -332,8 +382,41 @@ def test_the_build_counts_rejections_and_lists_none(
         run_sources(cfg, synth=Synth("tone", tone_speak, TONE_VOICES, rules, {}))  # type: ignore[arg-type]
 
 
+def test_voice_flags_follow_the_limit() -> None:
+    def clip(speaker: str, passed: bool) -> ClipCheck:
+        return ClipCheck(
+            "p",
+            speaker,
+            "val",
+            "en",
+            "question",
+            "0",
+            1.0,
+            (0.5, 2.0),
+            (),
+            "k",
+            reason=None if passed else "wer",
+        )
+
+    checks = (
+        [clip("a", True)] * 9 + [clip("a", False)] + [clip("b", True)] * 8 + [clip("b", False)] * 2
+    )
+    rates, flags = voice_rates(checks, 0.10)
+    assert rates["a"] == {
+        "language": "en",
+        "checked": 10,
+        "rejected": 1,
+        "rate": 0.1,
+        "flagged": False,
+    }
+    assert rates["b"]["flagged"] is True  # 20 %
+    assert flags == ["b (en): 2 of 10 clips rejected (20.0%), over the 10% limit"]
+
+
 def test_the_session_workspace_passed_every_clip(speech_ws: SpeechWorkspace) -> None:
     assert speech_ws.manifest["synthetic_rejected"] == {}
+    assert speech_ws.manifest["synthetic_flags"] == []
+    assert all(v["rate"] == 1.0 for v in speech_ws.manifest["synthetic_validators"].values())
     synthetic = [u for u in read_utterances(speech_ws.cfg.paths.audio) if u.source == "synthetic"]
     assert speech_ws.manifest["synthetic_checked"] == len(synthetic) > 0
 
@@ -347,12 +430,15 @@ def test_the_checks_config(speech_ws: SpeechWorkspace, tmp_path: Path) -> None:
     repo = load_speech_config(root=REPO_ROOT).synthetic.checks
     assert repo.asr == ("whisper_turbo", "parakeet_v3")
     assert repo.seconds_per_char == (0.035, 0.15)
+    assert (repo.max_wer, repo.flag_rejection_rate) == (0.5, 0.10)
     base = yaml.safe_load(speech_ws.config_file.read_text(encoding="utf-8"))
     for change, message in [
         ({"asr": ["qwen3_tts"]}, "qwen3_tts: used as asr but declared tts"),
         ({"asr": ["nope"]}, "nope: not declared"),
         ({"seconds_per_char": [0.2, 0.1]}, "seconds_per_char"),
         ({"asr": []}, "at least 1"),
+        ({"max_wer": 0}, "max_wer"),
+        ({"flag_rejection_rate": 1.0}, "flag_rejection_rate"),
     ]:
         raw = yaml.safe_load(yaml.safe_dump(base))
         raw["synthetic"]["checks"].update(change)
@@ -360,3 +446,19 @@ def test_the_checks_config(speech_ws: SpeechWorkspace, tmp_path: Path) -> None:
         path.write_text(yaml.safe_dump(raw, allow_unicode=True), encoding="utf-8")
         with pytest.raises(ConfigError, match=message):
             load_speech_config(path, root=REPO_ROOT)
+
+
+def test_synthetic_rows_never_make_a_headline() -> None:
+    from noticewise.speech.evals.report import NO_REAL, _two_tables, split_sources
+
+    cell = {"entity_accuracy": {"value": 0.9, "lo": 0.8, "hi": 0.95, "n": 10}}
+    by = {"en/clean/synthetic": cell, "en/clean/human": cell, "en/date:numeric/public": cell}
+    real, synthetic = split_sources(by)
+    assert set(real) == {"en/clean/human", "en/date:numeric/public"}
+    assert set(synthetic) == {"en/clean/synthetic"}
+    only = _two_tables(
+        "Cascade", {"en/clean/synthetic": cell}, ["Group", "Acc", "n"], ("entity_accuracy",)
+    )
+    head, secondary = only.split("*Cascade, synthetic voices (secondary, not a headline result)*")
+    assert NO_REAL in head
+    assert "synthetic voices" in secondary
