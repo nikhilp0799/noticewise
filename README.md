@@ -240,6 +240,8 @@ Questions:
 
 Notes are stored anonymised in `research/`. Scope decisions in later steps cite them.
 
+A public landing page (`web/landing/`, [plan and results](docs/plans/landing_page.md)) adds a demand survey: which letters stress people, what it cost them, and what they would pay. It also A/B tests three palettes and has a "Talk to us" form. It is labelled as in development and stores no IP addresses.
+
 **Acceptance:** at least 5 conversations recorded as notes; the first notice type and the first two languages chosen from them, with the reasoning written down.
 
 ---

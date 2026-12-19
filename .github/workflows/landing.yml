@@ -1,0 +1,74 @@
+name: Landing page
+
+# The landing page (web/landing) has its own job, separate from the Python checks, and runs
+# only when its files change. If you make this a required check, remove the path filters:
+# a required check that never runs leaves other pull requests waiting.
+on:
+  push:
+    branches: [main]
+    paths: ["web/landing/**", ".github/workflows/landing.yml"]
+  pull_request:
+    paths: ["web/landing/**", ".github/workflows/landing.yml"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: landing-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  landing:
+    name: landing page checks
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: web/landing
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version-file: web/landing/.nvmrc
+          cache: npm
+          cache-dependency-path: web/landing/package-lock.json
+
+      # Playwright drives the Google Chrome already installed on GitHub's Ubuntu runners.
+      - name: Install dependencies (locked)
+        run: npm ci
+        env:
+          PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: "1"
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Format check
+        run: npm run format:check
+
+      - name: Type check
+        run: npm run typecheck
+
+      - name: Licences (no GPL or AGPL)
+        run: npm run licences
+
+      - name: Unit tests (coverage gate 80%)
+        run: npm test
+
+      - name: Build
+        run: npm run build
+        env:
+          NEXT_TELEMETRY_DISABLED: "1"
+
+      - name: End-to-end and accessibility tests
+        run: npm run test:e2e
+        env:
+          NEXT_TELEMETRY_DISABLED: "1"
+
+      - name: Keep the Playwright report on failure
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: playwright-report
+          path: web/landing/test-results
+          retention-days: 7

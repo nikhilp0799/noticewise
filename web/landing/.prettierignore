@@ -1,0 +1,9 @@
+node_modules
+.next
+coverage
+test-results
+playwright-report
+screenshots
+lighthouse
+package-lock.json
+next-env.d.ts
