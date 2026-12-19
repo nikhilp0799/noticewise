@@ -1,5 +1,5 @@
 .DEFAULT_GOAL := help
-.PHONY: help install lint format format-check typecheck test check doctor golden dataset repro clean
+.PHONY: help install lint format format-check typecheck test check landing-check doctor golden dataset repro clean
 
 UV ?= uv
 
@@ -26,7 +26,10 @@ typecheck: ## mypy --strict on src (settings in pyproject.toml)
 test: ## Run tests with the coverage gate (fail_under in pyproject.toml)
 	$(UV) run pytest --cov
 
-check: lint format-check typecheck test ## Everything CI runs
+check: lint format-check typecheck test ## Everything the Python CI job runs
+
+landing-check: ## Landing page (web/landing): lint, types, licences, tests, build, end-to-end
+	cd web/landing && npm run check
 
 doctor: ## Report Python, OS/arch, accelerators and external tools
 	$(UV) run noticewise doctor

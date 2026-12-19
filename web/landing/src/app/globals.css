@@ -1,0 +1,83 @@
+@import "tailwindcss";
+
+/* Tailwind's own colours are switched off: components can only use the palette tokens
+   (src/theme/palettes.ts), whose pairings the contrast test checks. */
+@theme {
+  --color-*: initial;
+  --font-sans:
+    var(--font-atkinson), ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --shadow-soft: 0 1px 2px rgb(20 30 50 / 0.06), 0 8px 24px -12px rgb(20 30 50 / 0.18);
+  --shadow-lift: 0 2px 4px rgb(20 30 50 / 0.06), 0 16px 40px -16px rgb(20 30 50 / 0.28);
+}
+
+@theme inline {
+  --color-bg: var(--nw-bg);
+  --color-surface: var(--nw-surface);
+  --color-surface-alt: var(--nw-surface-alt);
+  --color-text: var(--nw-text);
+  --color-muted: var(--nw-muted);
+  --color-border: var(--nw-border);
+  --color-brand: var(--nw-brand);
+  --color-brand-strong: var(--nw-brand-strong);
+  --color-on-brand: var(--nw-on-brand);
+  --color-accent: var(--nw-accent);
+  --color-focus: var(--nw-focus);
+  --color-mark-act: var(--nw-mark-act);
+  --color-mark-time: var(--nw-mark-time);
+  --color-mark-risk: var(--nw-mark-risk);
+  --color-mark-missing: var(--nw-mark-missing);
+  --color-error: var(--nw-error);
+  --color-success: var(--nw-success);
+}
+
+@layer base {
+  html {
+    scroll-behavior: smooth;
+    -webkit-text-size-adjust: 100%;
+  }
+  body {
+    background: var(--nw-bg);
+    color: var(--nw-text);
+    font-family: var(--font-sans);
+    line-height: 1.6;
+    -webkit-font-smoothing: antialiased;
+  }
+  :focus-visible {
+    outline: 3px solid var(--nw-focus);
+    outline-offset: 3px;
+    border-radius: 6px;
+  }
+  [id] {
+    scroll-margin-top: 5rem;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    animation-delay: 0ms !important;
+    transition-duration: 0.01ms !important;
+    transition-delay: 0ms !important;
+  }
+}
+
+/* The Letter X-ray notes rise into place, one after another. */
+@keyframes nw-rise {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+.nw-rise {
+  animation: nw-rise 0.45s ease-out both;
+}

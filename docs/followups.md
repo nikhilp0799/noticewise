@@ -10,7 +10,7 @@ what unblocks it.
   [data_card.md](data_card.md) and the plans' limitations sections. Later README steps are
   not listed either, unless an earlier step handed them a specific piece of work.
 
-Last reviewed: 2026-12-16.
+Last reviewed: 2026-12-17.
 
 ## Waiting for the photo shoot and the Step 3 test campaign
 
@@ -132,6 +132,50 @@ Last reviewed: 2026-12-16.
       OmniVoice's weights are CC-BY-NC, so its clips may only be used non-commercially.
     - *Unblocked by:* any commercial use of noticewise. Then choose a voices model whose
       weights allow it, and rebuild the synthetic clips.
+
+## Landing page (web/landing)
+
+17. **Whether the survey needs IRB review.**
+    - *From:* [plans/landing_page.md](plans/landing_page.md), open question 4 (not answered
+      on review, 2026-12-17).
+    - *Why it waits:* it depends on whether the results will be published, for example in a
+      paper or thesis, which only you know. Recruiting through Northeastern groups for
+      published research may need Northeastern's IRB first; product research alone usually
+      doesn't. The footer is worded for product research.
+    - *Unblocked by:* your answer. If the results will be published, ask the IRB before
+      posting in Northeastern groups, and add a consent line before Q1 if they ask for one.
+18. **Lighthouse and axe on the deployed site.**
+    - *From:* [plans/landing_page.md](plans/landing_page.md), "Results". The numbers there are
+      from a local production build.
+    - *Why it waits:* the page isn't deployed yet; it will run on your Vercel account.
+    - *Unblocked by:* your first production deploy. Then run
+      `BASE_URL=https://YOUR-DOMAIN npm run lighthouse` from `web/landing`, and record the
+      numbers in the plan.
+19. **Choose the palette and the price.**
+    - *From:* [plans/landing_page.md](plans/landing_page.md) (the A/B test and the pricing
+      question).
+    - *Why it waits:* it needs responses. Small samples mislead, and the results page shows
+      a 95 % interval per palette for this reason.
+    - *Unblocked by:* enough responses that the palettes' intervals stop overlapping, or a
+      date you set to stop the test.
+20. **Delete the early-access emails when early access opens.**
+    - *From:* the page's privacy notice: emails are deleted "when early access opens, or 12
+      months after you gave it, whichever comes first". The 12-month rule runs by itself
+      (a daily cron job); the first part needs you.
+    - *Unblocked by:* early access opening (Step 13). Export the emails, write to everyone
+      once, then `DELETE FROM early_access` (see `web/landing/README.md`).
+21. **A Spanish version of the landing page.**
+    - *From:* [plans/landing_page.md](plans/landing_page.md), "Deferred". The page promises
+      "English and Spanish first".
+    - *Why it waits:* machine-written Spanish may not be shown to real people before a
+      native speaker reviews it (item 11).
+    - *Unblocked by:* a Spanish-speaking reviewer for the page text in
+      `web/landing/src/content/copy.ts`.
+22. **Connector lines between the X-ray's highlights and notes (desktop).**
+    - *From:* [plans/landing_page.md](plans/landing_page.md), "Where the build differs from
+      the plan". Numbered badges and a ring on the open pair connect them for now.
+    - *Unblocked by:* your decision that the lines are worth the extra layout code. No work is
+      planned otherwise.
 
 ## Done
 
