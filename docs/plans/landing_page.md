@@ -42,6 +42,9 @@ lint, typecheck, tests and CI job. You deploy it to Vercel yourself.
     one file.
   - **Question 4:** the footer is worded for product research. Whether an IRB review is
     needed is now an open follow-up.
+- **Headline (2026-12-21):** "Understand any letter. Catch mistakes before you send a
+  form." It replaces the draft line "Fill forms without mistakes" proposed under
+  question 1 below, and the page description and link preview use the same words.
 - **The npm install** went ahead on "build it". It came to 696 MB of `node_modules`, more
   than the 300 to 400 MB estimated below.
 

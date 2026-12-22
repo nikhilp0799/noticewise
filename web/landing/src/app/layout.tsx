@@ -18,10 +18,10 @@ const atkinson = localFont({
 export const metadata: Metadata = {
   title: "noticewise: understand confusing letters (in development)",
   description:
-    "noticewise is an app in development that explains confusing letters in plain words and helps you fill forms without mistakes. Tell us what would help.",
+    "noticewise is an app in development that explains confusing letters in plain words and helps you catch mistakes before you send a form. Tell us what would help.",
   openGraph: {
     title: "noticewise (in development)",
-    description: "Understand any letter. Fill forms without mistakes.",
+    description: "Understand any letter. Catch mistakes before you send a form.",
     type: "website",
   },
 };
