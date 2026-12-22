@@ -4,6 +4,7 @@ DVC eval stages."""
 from __future__ import annotations
 
 import importlib.metadata
+import json
 import tomllib
 
 import yaml
@@ -65,7 +66,16 @@ def test_dvc_eval_stages() -> None:
             assert words[at + 2] in commands, cmd
         for dep in stage["deps"]:
             assert (REPO_ROOT / dep).exists() or dep == "data/eval/simulated", (name, dep)
+    ledger = REPO_ROOT / "docs" / "results" / "step3_test_runs.jsonl"
+    finished = {
+        json.loads(line)["pipeline"]
+        for line in ledger.read_text().splitlines()
+        if json.loads(line)["event"] == "finished"
+    }
     for name in ("eval_test_ocr_llm", "eval_test_vlm"):
         assert "frozen" in stages[name]["params"][0]["configs/eval.yaml"]
+        # Once a pipeline's test run has finished, dvc repro must never rerun it.
+        if name.removeprefix("eval_test_") in finished:
+            assert stages[name].get("frozen") is True, name
         for metric in stages[name]["metrics"]:
             assert next(iter(metric.values())) == {"cache": False}

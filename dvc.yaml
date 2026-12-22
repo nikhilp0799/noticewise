@@ -190,8 +190,10 @@ stages:
 
   # Test stages run once with the frozen settings (decision 7) and are then frozen like the
   # printset, so `dvc repro` never reruns the test sets silently. A deliberate rerun needs
-  # `noticewise eval run ... --rerun-reason`, which the ledger records.
+  # `noticewise eval run ... --rerun-reason`, which the ledger records. Both ran once on
+  # 2026-12-22 (docs/results/step3_test_runs.jsonl) and are frozen since.
   eval_test_ocr_llm:
+    frozen: true
     cmd:
       - uv run --extra models --extra tracking noticewise eval run --pipeline ocr_llm --split test
       - uv run --extra models --extra tracking noticewise eval run --pipeline ocr_llm --split unseen
@@ -215,6 +217,7 @@ stages:
           cache: false
 
   eval_test_vlm:
+    frozen: true
     cmd:
       - uv run --extra models --extra tracking noticewise eval run --pipeline vlm --split test
       - uv run --extra models --extra tracking noticewise eval run --pipeline vlm --split unseen

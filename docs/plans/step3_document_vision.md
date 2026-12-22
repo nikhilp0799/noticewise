@@ -657,3 +657,40 @@ except where it says so.
 - **Test runs wait for the full photo shoot.** After val selection and the freeze, the
   test and unseen-layout campaign runs only once the shoot's photos are ingested (DVC
   repro done), so the single test run includes the real test photos.
+
+## Campaign notes (2026-12-22)
+
+- **When:** 02:14 to 11:28 UTC on 2026-12-22, with the config frozen on 2026-12-11 and
+  unchanged. Ledger: one `finished` run per pipeline and split, no rerun reason.
+- **Model time, measured** (the run budget estimated about 6 h for this part):
+  - A on test: 1 h 15 min; A on unseen layout: 1 h 30 min. Both include the ablations
+    and the oracle-text reference.
+  - B on test: 4 h 46 min, including the four-point resolution sweep and the 2B size
+    point; B on unseen layout: 1 h 35 min.
+  - Pages took about 15 s (A), 22 to 30 s (B at 800 to 2,000 image tokens) and 10 s
+    (the 2B model). Peak MLX memory was 3.1 GB (A) and 4.0 to 4.1 GB (B), inside the
+    7 GB budget.
+- **Started from a full `dvc repro`, then narrowed.** The owner's `dvc repro` after the
+  shoot's ingest reached the test stages and started A on test (02:14). It would have
+  gone on to the Step 4 speech stages, which still waited for a go, so it was stopped
+  twice with Ctrl-C (02:16 and 02:22) and the test stages were run alone with
+  `dvc repro --single-item eval_test_ocr_llm eval_test_vlm`. The ledger therefore shows
+  three `started` entries for A on test. The second and third are `resumed: true`:
+  the same settings and code, before any `finished`, reading the cache for pages already
+  done. The generated ledger table does not show the `resumed` flag.
+- **One failed start, nothing recorded.** The first narrowed attempt failed on import
+  (`No module named cv2`): around 21:17 local time an exact sync had removed every extra,
+  and only `models` and `tracking` came back. `uv sync --all-extras --all-groups`
+  reinstalled the 19 missing `data` and `vision` packages at their locked versions. The
+  failure came before the ledger was touched.
+- **The val stages re-ran during the owner's repro**, after the dataset rebuild, in a few
+  seconds from the cache, and rewrote `docs/results/step3_metrics/val_*.json`.
+- **The shoot's photos are not in this run.** The 2B audit accepted 27 of the 59 ingested
+  photos, all `flat_indoor_warm`. The 32 in `needs_review` (every other condition) and
+  2 rejected were left out of the splits, so the test sets held the same 7 real photos
+  as before the shoot (2 test, 5 unseen layout). 15 of the waiting photos belong to test
+  notices. Follow-up 23 covers a documented rerun once they are reviewed.
+- **Afterwards:** both test stages got `frozen: true` in `dvc.yaml` (a packaging test now
+  checks this against the ledger), and `noticewise eval report` filled the generated
+  tables and 43 crops (1.2 MB). The prose, the latency runs and the README block are
+  follow-up 24.
