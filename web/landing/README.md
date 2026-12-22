@@ -111,6 +111,9 @@ IP address, user agent or device id, and a test fails if one is added.
    - a survey you send appears on `/admin/results` under _Include them_, since it was
      sent under `?theme=`;
    - `/admin/results` asks for the password.
+   - the link preview: paste the URL into LinkedIn's Post Inspector or a draft post on X.
+     It should show the 1200 x 630 picture from `src/app/opengraph-image.tsx`, built
+     once at deploy time, and `og:image` should point at your domain.
 
 ## Links for each channel
 

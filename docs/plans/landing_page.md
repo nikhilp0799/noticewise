@@ -45,6 +45,19 @@ lint, typecheck, tests and CI job. You deploy it to Vercel yourself.
 - **Headline (2026-12-21):** "Understand any letter. Catch mistakes before you send a
   form." It replaces the draft line "Fill forms without mistakes" proposed under
   question 1 below, and the page description and link preview use the same words.
+- **Link preview (2026-12-21):** a 1200 x 630 Open Graph image with the headline and a
+  glimpse of the Letter X-ray: the sample letter cut off at the edge, three numbered
+  highlights (1, 3 and 6, the numbers they have on the page) and the notes for 3 and 6.
+  - It uses the default palette, since crawlers get no assignment, and only colour
+    pairs the contrast test already checks.
+  - It is marked *In development* and *Sample letter*, as the page is.
+  - X (Twitter) gets the same picture through twitter-image.tsx, with the
+    summary_large_image card.
+  - next/og renders it once at build time. It needs WOFF, and the page font ships only
+    WOFF2, so the static @fontsource/atkinson-hyperlegible-next 5.3.1 (OFL, 0.7 MB) was
+    added for it.
+  - metadataBase comes from Vercel's own variables (production domain, then branch or
+    deployment URL), so the image URLs are absolute with no new env var.
 - **The npm install** went ahead on "build it". It came to 696 MB of `node_modules`, more
   than the 300 to 400 MB estimated below.
 
@@ -313,18 +326,19 @@ web/landing/
   db/migrations/001_init.sql
   scripts/  migrate.ts, check-licences.ts, licence-policy.ts, screenshots.ts, lighthouse.mjs
   src/proxy.ts                     Next 16's name for middleware; calls lib/proxy-handler.ts
-  src/app/  layout.tsx, globals.css, icon.svg, p/[palette]/page.tsx,
+  src/app/  layout.tsx, globals.css, icon.svg, opengraph-image.tsx, twitter-image.tsx,
+            p/[palette]/page.tsx,
             api/survey/route.ts, api/contact/route.ts, api/cron/purge/route.ts,
             admin/results/page.tsx, admin/results/actions.ts
   src/components/  Landing, Header, Logo, Icon, ui, Hero, Poll, SurveyBridge, Chip,
                    LetterXray, HowItWorks, Catches, Privacy, Pricing, Survey, form-parts,
-                   motion, Faq, TalkToUs, Footer, admin/ResultsView
+                   motion, Faq, TalkToUs, Footer, OgCard, admin/ResultsView
   src/content/  copy.ts, questions.ts, sample-letter.ts
   src/theme/  palettes.ts, contrast.ts
   src/lib/  forms.ts, intake.ts, limits.ts, rate-limit.ts, redact.ts, utm.ts, assign.ts,
-            bots.ts, admin-auth.ts, proxy-handler.ts, store.ts, migrate.ts, stats.ts
+            bots.ts, admin-auth.ts, proxy-handler.ts, store.ts, migrate.ts, stats.ts, site.ts
   tests/unit/  setup.ts, db.ts, palettes, logic, store, routes, components, admin,
-               layout, licences
+               layout, licences, og
   tests/e2e/  page.spec.ts, mobile.spec.ts
 .github/workflows/landing.yml
 Makefile                           landing-check target
@@ -388,9 +402,10 @@ the local build leaves out, so the deployed scores may differ slightly.
 
 ### Tests
 
-- **Unit tests (Vitest):** 204 tests. Coverage is 98.4 % of statements and 93.9 % of
-  branches, against the 80 % gate.
-- **End-to-end tests (Playwright, Google Chrome, production build):** 12 tests.
+- **Unit tests (Vitest):** 215 tests (204 before the link preview). Coverage is 98.5 % of
+  statements and 94.1 % of branches, against the 80 % gate.
+- **End-to-end tests (Playwright, Google Chrome, production build):** 13 tests (12 before
+  the link preview, which added a check of the card tags and both 1200 x 630 PNGs).
   - axe finds no violations (WCAG 2.0, 2.1 and 2.2 A and AA, plus best practices) in any
     palette, with the X-ray off and on and the form errors showing. The results page is
     checked too.
@@ -400,7 +415,7 @@ the local build leaves out, so the deployed scores may differ slightly.
   - The poll, the survey and the results page are tested end to end, and so are the
     "Talk to us" form, its listing and a deletion request.
   - Phones: no sideways scrolling, and the poll's tap targets are at least 44 px.
-- **Licence check:** 640 packages in the lock, none GPL or AGPL, none without a licence.
+- **Licence check:** 641 packages in the lock, none GPL or AGPL, none without a licence.
   The LGPL-3.0 packages are sharp's libvips binaries, an optional dependency of Next.js
   that this page does not use; LGPL is allowed by the same policy as the Python side.
 

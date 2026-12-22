@@ -175,3 +175,27 @@ test("the results page needs the secret", async ({ request }) => {
   });
   expect(wrong.status()).toBe(401);
 });
+
+test("link previews: a large-image card and a 1200 x 630 PNG for Open Graph and X", async ({
+  page,
+  request,
+}) => {
+  await page.goto("/?theme=periwinkle_sand");
+  const meta = (attr: string, key: string) =>
+    page.locator(`head meta[${attr}="${key}"]`).getAttribute("content");
+  expect(await meta("name", "twitter:card")).toBe("summary_large_image");
+  for (const [attr, key] of [
+    ["property", "og:image"],
+    ["name", "twitter:image"],
+  ] as const) {
+    const url = new URL((await meta(attr, key))!);
+    const res = await request.get(url.pathname + url.search);
+    expect(res.status()).toBe(200);
+    expect(res.headers()["content-type"]).toBe("image/png");
+    const png = await res.body();
+    expect([png.readUInt32BE(16), png.readUInt32BE(20)]).toEqual([1200, 630]);
+  }
+  expect(await meta("property", "og:image:alt")).toContain(
+    "Catch mistakes before you send a form.",
+  );
+});

@@ -10,7 +10,7 @@ what unblocks it.
   [data_card.md](data_card.md) and the plans' limitations sections. Later README steps are
   not listed either, unless an earlier step handed them a specific piece of work.
 
-Last reviewed: 2026-12-17.
+Last reviewed: 2026-12-21.
 
 ## Waiting for the photo shoot and the Step 3 test campaign
 
@@ -144,13 +144,15 @@ Last reviewed: 2026-12-17.
       doesn't. The footer is worded for product research.
     - *Unblocked by:* your answer. If the results will be published, ask the IRB before
       posting in Northeastern groups, and add a consent line before Q1 if they ask for one.
-18. **Lighthouse and axe on the deployed site.**
+18. **Lighthouse, axe and the link preview on the deployed site.**
     - *From:* [plans/landing_page.md](plans/landing_page.md), "Results". The numbers there are
-      from a local production build.
+      from a local production build. The link preview image (added 2026-12-21) has only
+      been checked locally; LinkedIn and X need a public URL to fetch it.
     - *Why it waits:* the page isn't deployed yet; it will run on your Vercel account.
     - *Unblocked by:* your first production deploy. Then run
       `BASE_URL=https://YOUR-DOMAIN npm run lighthouse` from `web/landing`, and record the
-      numbers in the plan.
+      numbers in the plan. Paste the URL into LinkedIn's Post Inspector and a draft post
+      on X to see the preview, and check that og:image points at your domain.
 19. **Choose the palette and the price.**
     - *From:* [plans/landing_page.md](plans/landing_page.md) (the A/B test and the pricing
       question).
