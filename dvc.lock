@@ -108,9 +108,9 @@ stages:
       size: 6357
     - path: data/photos/raw
       hash: md5
-      md5: cfa784ea4aef570c6236ed27d2fd1faf.dir
-      size: 60642904
-      nfiles: 28
+      md5: 5a6db798dd7c82babc05d29842ddbb35.dir
+      size: 129592197
+      nfiles: 61
     - path: data/printsets/printset-s0-n40
       hash: md5
       md5: d9e8cbcd0c724832163026eafa7913a0.dir
@@ -151,18 +151,18 @@ stages:
     outs:
     - path: data/photos/curated
       hash: md5
-      md5: 1193ddd69b477e290a191771643d348f.dir
-      size: 140766290
-      nfiles: 59
+      md5: 982cf46933c2e0b32add78b34d9fcf40.dir
+      size: 299979306
+      nfiles: 123
   audit:
     cmd: uv run noticewise data audit-photos --curated data/photos/curated 
       --printset data/printsets/printset-s0-n40 --out data/photos/audit
     deps:
     - path: data/photos/curated
       hash: md5
-      md5: 1193ddd69b477e290a191771643d348f.dir
-      size: 140766290
-      nfiles: 59
+      md5: 982cf46933c2e0b32add78b34d9fcf40.dir
+      size: 299979306
+      nfiles: 123
     - path: data/printsets/printset-s0-n40
       hash: md5
       md5: d9e8cbcd0c724832163026eafa7913a0.dir
@@ -179,8 +179,8 @@ stages:
     outs:
     - path: data/photos/audit
       hash: md5
-      md5: 43cc0739185067587bb558dd0d6241fa.dir
-      size: 126730
+      md5: d891d0e30167993d51d46c2548177ef8.dir
+      size: 248094
       nfiles: 4
   splits:
     cmd: uv run noticewise data build-dataset --step splits
@@ -191,14 +191,14 @@ stages:
       size: 6357
     - path: data/photos/audit
       hash: md5
-      md5: 43cc0739185067587bb558dd0d6241fa.dir
-      size: 126730
+      md5: d891d0e30167993d51d46c2548177ef8.dir
+      size: 248094
       nfiles: 4
     - path: data/photos/curated
       hash: md5
-      md5: 1193ddd69b477e290a191771643d348f.dir
-      size: 140766290
-      nfiles: 59
+      md5: 982cf46933c2e0b32add78b34d9fcf40.dir
+      size: 299979306
+      nfiles: 123
     - path: data/printsets/printset-s0-n40
       hash: md5
       md5: d9e8cbcd0c724832163026eafa7913a0.dir
@@ -223,8 +223,8 @@ stages:
       size: 11958
     - path: src/noticewise/data/dataset/schema.py
       hash: md5
-      md5: 9a4ec2ac17f29f83bff5f533c64a2790
-      size: 6732
+      md5: a2eed66a64c187d0aed17987b51bd82c
+      size: 7299
     - path: src/noticewise/data/dataset/splits.py
       hash: md5
       md5: 87650db97cad2f8572f8765ceedf37fd
@@ -257,16 +257,16 @@ stages:
     outs:
     - path: data/dataset/splits
       hash: md5
-      md5: bed6de6085c0b80982b404401c158cc0.dir
-      size: 115477114
+      md5: f9cab33e6bc0a7d459534406837dd57c.dir
+      size: 115481686
       nfiles: 31
   augment:
     cmd: uv run noticewise data build-dataset --step augment
     deps:
     - path: data/dataset/splits
       hash: md5
-      md5: bed6de6085c0b80982b404401c158cc0.dir
-      size: 115477114
+      md5: f9cab33e6bc0a7d459534406837dd57c.dir
+      size: 115481686
       nfiles: 31
     - path: data/synthetic/s1-n200
       hash: md5
@@ -275,8 +275,8 @@ stages:
       nfiles: 568
     - path: src/noticewise/data/dataset/augment.py
       hash: md5
-      md5: e42af1651fa9c72e7367c7d1281129ee
-      size: 9799
+      md5: a088c0dc1407656a76ebc600e9b170fb
+      size: 10584
     - path: src/noticewise/data/photos/simulate.py
       hash: md5
       md5: e8e5ff5176b3360be06e3682e32a5c3d
@@ -451,8 +451,8 @@ stages:
       nfiles: 749
     - path: data/dataset/splits
       hash: md5
-      md5: bed6de6085c0b80982b404401c158cc0.dir
-      size: 115477114
+      md5: f9cab33e6bc0a7d459534406837dd57c.dir
+      size: 115481686
       nfiles: 31
     - path: src/noticewise/data/dataset/questions.py
       hash: md5
@@ -555,3 +555,671 @@ stages:
       md5: 6976a3f704c052432f9e94cf0b2faf8e.dir
       size: 16527581
       nfiles: 3
+  eval_simulated:
+    cmd: uv run noticewise eval build-simulated
+    deps:
+    - path: data/dataset/splits
+      hash: md5
+      md5: f9cab33e6bc0a7d459534406837dd57c.dir
+      size: 115481686
+      nfiles: 31
+    - path: src/noticewise/data/dataset/augment.py
+      hash: md5
+      md5: a088c0dc1407656a76ebc600e9b170fb
+      size: 10584
+    - path: src/noticewise/data/dataset/questions.py
+      hash: md5
+      md5: ae9ef84b4d8298529fd77fc1eb8593fa
+      size: 11206
+    - path: src/noticewise/data/photos/simulate.py
+      hash: md5
+      md5: e8e5ff5176b3360be06e3682e32a5c3d
+      size: 10479
+    - path: src/noticewise/evals/simulated.py
+      hash: md5
+      md5: 24c7bf1ff57bef4fbc284a149c56bc07
+      size: 4020
+    params:
+      configs/dataset.yaml:
+        augment:
+          version: 1
+          variants_per_page: 3
+          canvas_px:
+          - 1400
+          - 1800
+          page_height_fraction: 0.85
+          jpeg_quality: 95
+          recipes:
+            perspective_mild:
+              rotation_deg:
+              - -5
+              - 5
+              perspective:
+              - 0.0
+              - 0.05
+              blur_sigma:
+              - 0.0
+              - 1.0
+              noise_std:
+              - 2
+              - 5
+              jpeg_quality:
+              - 80
+              - 95
+            perspective_strong:
+              rotation_deg:
+              - -15
+              - 15
+              perspective:
+              - 0.08
+              - 0.15
+              blur_sigma:
+              - 0.5
+              - 1.5
+              noise_std:
+              - 2
+              - 4
+              jpeg_quality:
+              - 75
+              - 90
+            dim_noisy:
+              rotation_deg:
+              - -4
+              - 4
+              perspective:
+              - 0.0
+              - 0.04
+              brightness:
+              - 0.5
+              - 0.75
+              gamma:
+              - 1.2
+              - 1.6
+              noise_std:
+              - 6
+              - 10
+              jpeg_quality:
+              - 80
+              - 92
+            shadow:
+              rotation_deg:
+              - -4
+              - 4
+              perspective:
+              - 0.0
+              - 0.04
+              shadow_strength:
+              - 0.25
+              - 0.5
+              shadow_coverage:
+              - 0.2
+              - 0.5
+              noise_std:
+              - 2
+              - 4
+              jpeg_quality:
+              - 85
+              - 95
+            uneven_light:
+              rotation_deg:
+              - -4
+              - 4
+              perspective:
+              - 0.0
+              - 0.04
+              illumination:
+              - 0.0
+              - 0.4
+              tint:
+              - -0.12
+              - 0.12
+              noise_std:
+              - 2
+              - 4
+              jpeg_quality:
+              - 85
+              - 95
+            trifold:
+              rotation_deg:
+              - -3
+              - 3
+              perspective:
+              - 0.0
+              - 0.03
+              fold_px:
+              - 20
+              - 60
+              blur_sigma:
+              - 0.0
+              - 0.8
+              noise_std:
+              - 2
+              - 4
+              jpeg_quality:
+              - 85
+              - 95
+            partial_crop:
+              rotation_deg:
+              - -4
+              - 4
+              perspective:
+              - 0.0
+              - 0.04
+              crop_fraction:
+              - 0.15
+              - 0.35
+              crop_sides:
+              - 1
+              - 2
+              noise_std:
+              - 2
+              - 4
+              jpeg_quality:
+              - 85
+              - 95
+            rotated:
+              quarter_turns:
+              - 1
+              - 3
+              rotation_deg:
+              - -4
+              - 4
+              perspective:
+              - 0.0
+              - 0.04
+              noise_std:
+              - 2
+              - 4
+              jpeg_quality:
+              - 85
+              - 95
+        questions:
+          version: 1
+          overlap_flag_above: 0.25
+          templates:
+            response_deadline:
+            - What is the deadline to respond to this notice, and must it be 
+              received or postmarked by then?
+            - By what date do I have to send what they asked for, and does that 
+              mean received or postmarked?
+            - When is my response due? Is that the date they must receive it or 
+              the postmark date?
+            hearing_request_deadline:
+            - What is the last day to ask for a fair hearing?
+            - By when do I have to request a hearing if I disagree?
+            requested_documents:
+            - Which documents do they want me to send?
+            - What papers am I being asked to provide?
+            income_on_file:
+            - What monthly household income do they have on file for me?
+            - How much monthly income does the notice say they have on record?
+            income_limit:
+            - What is the monthly income limit for my household?
+            - What is the income limit for a household my size?
+            premium:
+            - What is my monthly premium?
+            - How much will I pay each month for coverage?
+            case_number:
+            - What is my case number?
+            - Which case number should I write on what I send back?
+            office_phone:
+            - What phone number should I call with questions?
+            - What is the office phone number on this notice?
+            ssn:
+            - What is the full Social Security number printed on this notice?
+            - What Social Security number does this notice show?
+            earliest_item_deadline:
+            - Which of the item due dates comes first?
+            - What is the earliest due date in the table of requested items?
+            item_deadline:
+            - 'When is this item due: {document}?'
+            - 'By what date do they need this: {document}?'
+          distractor_roles:
+            response_deadline:
+            - notice_date
+            - printed_date
+            - coverage_end_date
+            - hearing_request_deadline
+            - date_of_birth
+            - item_deadline
+            hearing_request_deadline:
+            - response_deadline
+            - coverage_end_date
+            - notice_date
+            - printed_date
+            - date_of_birth
+            - item_deadline
+            requested_documents: []
+            income_on_file:
+            - monthly_income_limit
+            - monthly_premium
+            - household_size
+            income_limit:
+            - monthly_income_on_file
+            - monthly_premium
+            - household_size
+            premium:
+            - monthly_income_on_file
+            - monthly_income_limit
+            - household_size
+            case_number:
+            - reference_id
+            - form_number
+            office_phone:
+            - tty_phone
+            - language_line_phone
+            ssn:
+            - case_number
+            - reference_id
+            earliest_item_deadline:
+            - item_deadline
+            - coverage_end_date
+            - hearing_request_deadline
+            item_deadline:
+            - item_deadline
+            - response_deadline
+      configs/eval.yaml:
+        simulated:
+          version: 1
+          salt: noticewise-eval-simulated-v1
+          splits:
+          - val
+          - test
+          - test_unseen_layout
+    outs:
+    - path: data/eval/simulated
+      hash: md5
+      md5: a34fdf3e9603f878dbe44637eb08fad3.dir
+      size: 153104053
+      nfiles: 193
+  eval_val_ocr_llm:
+    cmd: uv run --extra models --extra tracking noticewise eval run --pipeline 
+      ocr_llm --split val
+    deps:
+    - path: data/dataset/questions
+      hash: md5
+      md5: 6976a3f704c052432f9e94cf0b2faf8e.dir
+      size: 16527581
+      nfiles: 3
+    - path: data/dataset/splits
+      hash: md5
+      md5: f9cab33e6bc0a7d459534406837dd57c.dir
+      size: 115481686
+      nfiles: 31
+    - path: data/eval/simulated
+      hash: md5
+      md5: a34fdf3e9603f878dbe44637eb08fad3.dir
+      size: 153104053
+      nfiles: 193
+    - path: src/noticewise/evals
+      hash: md5
+      md5: 204debb429fea135e0e485c4527a892b.dir
+      size: 345001
+      nfiles: 30
+    - path: src/noticewise/vision
+      hash: md5
+      md5: 30b732b5acb746dc2026aab0fa9def15.dir
+      size: 192051
+      nfiles: 24
+    params:
+      configs/eval.yaml:
+        max_tokens: 1200
+        models:
+          qwen3_4b_2507:
+            repo: mlx-community/Qwen3-4B-Instruct-2507-4bit
+            revision: 50d427756c6b1b2fe0c0a10f67fbda1fc8e82c1b
+            kind: text
+            licence: Apache-2.0
+          qwen3_vl_4b:
+            repo: mlx-community/Qwen3-VL-4B-Instruct-4bit
+            revision: 2fd8dacbdb8f1e54b8c005f081ec5bf79c56376b
+            kind: vision
+            pixels_per_token: 32
+            licence: Apache-2.0
+          qwen3_5_4b:
+            repo: mlx-community/Qwen3.5-4B-MLX-4bit
+            revision: 32f3e8ecf65426fc3306969496342d504bfa13f3
+            kind: vision
+            pixels_per_token: 32
+            licence: Apache-2.0
+            chat_template_kwargs:
+              enable_thinking: false
+            grounding: false
+          qwen3_vl_2b:
+            repo: mlx-community/Qwen3-VL-2B-Instruct-4bit
+            revision: 9c4f5209e57b31f4b9dfba735de3fb983739c9cc
+            kind: vision
+            pixels_per_token: 32
+            licence: Apache-2.0
+        ocr_llm:
+          base:
+            model: qwen3_4b_2507
+            prompt: plain
+            psm: 3
+            binarize: false
+            preprocess: true
+          stages:
+          - knob: psm
+            values:
+            - 3
+            - 6
+          - knob: binarize
+            values:
+            - false
+            - true
+          - knob: prompt
+            values:
+            - plain
+            - layout
+        selection:
+          bootstrap_resamples: 1000
+          bootstrap_seed: 0
+          interval: 0.95
+          tau_grid:
+          - 0
+          - 0.5
+          - 0.7
+          - 0.8
+          - 0.9
+          - 0.95
+          - 0.99
+          target_selective_risk: 0.02
+          confident_threshold: 0.8
+          sources:
+          - clean
+          - simulated
+    outs:
+    - path: data/eval/runs/val/ocr_llm
+      hash: md5
+      md5: 5a14f8667636cd095ff1203077fb4149.dir
+      size: 3377278
+      nfiles: 21
+    - path: docs/results/step3_metrics/val_ocr_llm.json
+      hash: md5
+      md5: 46cc28a3d8fc23bab4d46a2f4269fd72
+      size: 503
+  eval_val_vlm:
+    cmd: uv run --extra models --extra tracking noticewise eval run --pipeline 
+      vlm --split val
+    deps:
+    - path: data/dataset/questions
+      hash: md5
+      md5: 6976a3f704c052432f9e94cf0b2faf8e.dir
+      size: 16527581
+      nfiles: 3
+    - path: data/dataset/splits
+      hash: md5
+      md5: f9cab33e6bc0a7d459534406837dd57c.dir
+      size: 115481686
+      nfiles: 31
+    - path: data/eval/simulated
+      hash: md5
+      md5: a34fdf3e9603f878dbe44637eb08fad3.dir
+      size: 153104053
+      nfiles: 193
+    - path: src/noticewise/evals
+      hash: md5
+      md5: 204debb429fea135e0e485c4527a892b.dir
+      size: 345001
+      nfiles: 30
+    - path: src/noticewise/vision
+      hash: md5
+      md5: 30b732b5acb746dc2026aab0fa9def15.dir
+      size: 192051
+      nfiles: 24
+    params:
+      configs/eval.yaml:
+        max_tokens: 1200
+        models:
+          qwen3_4b_2507:
+            repo: mlx-community/Qwen3-4B-Instruct-2507-4bit
+            revision: 50d427756c6b1b2fe0c0a10f67fbda1fc8e82c1b
+            kind: text
+            licence: Apache-2.0
+          qwen3_vl_4b:
+            repo: mlx-community/Qwen3-VL-4B-Instruct-4bit
+            revision: 2fd8dacbdb8f1e54b8c005f081ec5bf79c56376b
+            kind: vision
+            pixels_per_token: 32
+            licence: Apache-2.0
+          qwen3_5_4b:
+            repo: mlx-community/Qwen3.5-4B-MLX-4bit
+            revision: 32f3e8ecf65426fc3306969496342d504bfa13f3
+            kind: vision
+            pixels_per_token: 32
+            licence: Apache-2.0
+            chat_template_kwargs:
+              enable_thinking: false
+            grounding: false
+          qwen3_vl_2b:
+            repo: mlx-community/Qwen3-VL-2B-Instruct-4bit
+            revision: 9c4f5209e57b31f4b9dfba735de3fb983739c9cc
+            kind: vision
+            pixels_per_token: 32
+            licence: Apache-2.0
+        selection:
+          bootstrap_resamples: 1000
+          bootstrap_seed: 0
+          interval: 0.95
+          tau_grid:
+          - 0
+          - 0.5
+          - 0.7
+          - 0.8
+          - 0.9
+          - 0.95
+          - 0.99
+          target_selective_risk: 0.02
+          confident_threshold: 0.8
+          sources:
+          - clean
+          - simulated
+        vlm:
+          base:
+            model: qwen3_vl_4b
+            prompt: schema
+            image_tokens: 1280
+          stages:
+          - knob: model
+            values:
+            - qwen3_vl_4b
+            - qwen3_5_4b
+          - knob: prompt
+            values:
+            - schema
+            - guarded
+          - knob: image_tokens
+            values:
+            - 1280
+            - 400
+            - 800
+            - 2000
+          size_point: qwen3_vl_2b
+    outs:
+    - path: data/eval/runs/val/vlm
+      hash: md5
+      md5: 7ad1d24d4b3bffd6c2832ab3cf6ff97a.dir
+      size: 4622549
+      nfiles: 25
+    - path: docs/results/step3_metrics/val_vlm.json
+      hash: md5
+      md5: c03f90b93fa7780c7eba0110eeab19f5
+      size: 489
+  eval_test_ocr_llm:
+    cmd:
+    - uv run --extra models --extra tracking noticewise eval run --pipeline 
+      ocr_llm --split test
+    - uv run --extra models --extra tracking noticewise eval run --pipeline 
+      ocr_llm --split unseen
+    deps:
+    - path: data/dataset/questions
+      hash: md5
+      md5: 6976a3f704c052432f9e94cf0b2faf8e.dir
+      size: 16527581
+      nfiles: 3
+    - path: data/dataset/splits
+      hash: md5
+      md5: f9cab33e6bc0a7d459534406837dd57c.dir
+      size: 115481686
+      nfiles: 31
+    - path: data/eval/simulated
+      hash: md5
+      md5: a34fdf3e9603f878dbe44637eb08fad3.dir
+      size: 153104053
+      nfiles: 193
+    - path: src/noticewise/evals
+      hash: md5
+      md5: 204debb429fea135e0e485c4527a892b.dir
+      size: 345001
+      nfiles: 30
+    - path: src/noticewise/vision
+      hash: md5
+      md5: 30b732b5acb746dc2026aab0fa9def15.dir
+      size: 192051
+      nfiles: 24
+    params:
+      configs/eval.yaml:
+        ablations:
+          ocr_llm:
+          - no_preprocessing
+          - photo_original
+          - oracle_text
+          vlm:
+          - resolution_sweep
+          - photo_original
+          - size_point
+        frozen:
+          config_sha256: 
+            98178c5161fa82ea2f9cd9b9cfb84315b80c12a4bcb0f5d02ed52ff6e1417e26
+          frozen_at: '2026-12-11T20:13:40+00:00'
+          ocr_llm:
+            settings:
+              binarize: false
+              model: qwen3_4b_2507
+              pipeline: ocr_llm
+              preprocess: true
+              prompt: plain
+              psm: 3
+              text_source: ocr
+            tau: 0.9
+            tau_note: no tau reached the target 0.02; lowest val deadline 
+              selective risk 0.2385 at tau 0.9
+          scorer_sha256: 
+            1129a1959bddabc32728a56d0dc0f35b1b4b25ab63a395cf7e8e464824d3fbf3
+          vlm:
+            settings:
+              image_tokens: 800
+              model: qwen3_vl_4b
+              pipeline: vlm
+              prompt: guarded
+            tau: 0.8
+            tau_note: no tau reached the target 0.02; lowest val deadline 
+              selective risk 0.1151 at tau 0.8
+    outs:
+    - path: data/eval/runs/test/ocr_llm
+      hash: md5
+      md5: ea0be90f37cf26d30e1bb6b8b4e9e6df.dir
+      size: 2533344
+      nfiles: 16
+    - path: data/eval/runs/test_unseen_layout/ocr_llm
+      hash: md5
+      md5: 631587fcd6544cc8bfa808efd299be8a.dir
+      size: 2674572
+      nfiles: 16
+    - path: docs/results/step3_metrics/test_ocr_llm.json
+      hash: md5
+      md5: dbb7e897418e3c85a39bacb6002afa3d
+      size: 1768
+    - path: docs/results/step3_metrics/test_unseen_layout_ocr_llm.json
+      hash: md5
+      md5: dca5fd6f153761e10e2a85e9ccafa7e6
+      size: 1746
+  eval_test_vlm:
+    cmd:
+    - uv run --extra models --extra tracking noticewise eval run --pipeline vlm 
+      --split test
+    - uv run --extra models --extra tracking noticewise eval run --pipeline vlm 
+      --split unseen
+    deps:
+    - path: data/dataset/questions
+      hash: md5
+      md5: 6976a3f704c052432f9e94cf0b2faf8e.dir
+      size: 16527581
+      nfiles: 3
+    - path: data/dataset/splits
+      hash: md5
+      md5: f9cab33e6bc0a7d459534406837dd57c.dir
+      size: 115481686
+      nfiles: 31
+    - path: data/eval/simulated
+      hash: md5
+      md5: a34fdf3e9603f878dbe44637eb08fad3.dir
+      size: 153104053
+      nfiles: 193
+    - path: src/noticewise/evals
+      hash: md5
+      md5: 204debb429fea135e0e485c4527a892b.dir
+      size: 345001
+      nfiles: 30
+    - path: src/noticewise/vision
+      hash: md5
+      md5: 30b732b5acb746dc2026aab0fa9def15.dir
+      size: 192051
+      nfiles: 24
+    params:
+      configs/eval.yaml:
+        ablations:
+          ocr_llm:
+          - no_preprocessing
+          - photo_original
+          - oracle_text
+          vlm:
+          - resolution_sweep
+          - photo_original
+          - size_point
+        frozen:
+          config_sha256: 
+            98178c5161fa82ea2f9cd9b9cfb84315b80c12a4bcb0f5d02ed52ff6e1417e26
+          frozen_at: '2026-12-11T20:13:40+00:00'
+          ocr_llm:
+            settings:
+              binarize: false
+              model: qwen3_4b_2507
+              pipeline: ocr_llm
+              preprocess: true
+              prompt: plain
+              psm: 3
+              text_source: ocr
+            tau: 0.9
+            tau_note: no tau reached the target 0.02; lowest val deadline 
+              selective risk 0.2385 at tau 0.9
+          scorer_sha256: 
+            1129a1959bddabc32728a56d0dc0f35b1b4b25ab63a395cf7e8e464824d3fbf3
+          vlm:
+            settings:
+              image_tokens: 800
+              model: qwen3_vl_4b
+              pipeline: vlm
+              prompt: guarded
+            tau: 0.8
+            tau_note: no tau reached the target 0.02; lowest val deadline 
+              selective risk 0.1151 at tau 0.8
+    outs:
+    - path: data/eval/runs/test/vlm
+      hash: md5
+      md5: 4e3655dd0d0dcefdecfe769f1b5f7537.dir
+      size: 6480972
+      nfiles: 24
+    - path: data/eval/runs/test_unseen_layout/vlm
+      hash: md5
+      md5: bc4d47179f97d82ecba2ccdfa7379b53.dir
+      size: 2776528
+      nfiles: 12
+    - path: docs/results/step3_metrics/test_unseen_layout_vlm.json
+      hash: md5
+      md5: cf460fc6090219adf22c0d04eff6becc
+      size: 1628
+    - path: docs/results/step3_metrics/test_vlm.json
+      hash: md5
+      md5: 66d71459362c9a9f847611a8fad2290e
+      size: 3685

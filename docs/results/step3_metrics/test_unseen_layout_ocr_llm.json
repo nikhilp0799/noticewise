@@ -1,0 +1,63 @@
+{
+  "ocr_llm-qwen3_4b_2507-plain-psm3-bin0-nopre": {
+    "real_photo": {
+      "accuracy": 0.963,
+      "deadline_accuracy": 1.0,
+      "label": "real photo",
+      "wrong_deadlines_stated": 0.1,
+      "wrong_deadlines_stated_policy": 0.1
+    },
+    "role": "ablation:no_preprocessing",
+    "simulated": {
+      "accuracy": 0.71,
+      "deadline_accuracy": 0.6986,
+      "label": "simulated photo (synthetic)",
+      "wrong_deadlines_stated": 0.1538,
+      "wrong_deadlines_stated_policy": 0.1026
+    }
+  },
+  "ocr_llm-qwen3_4b_2507-plain-psm3-bin0-pre": {
+    "clean": {
+      "accuracy": 0.9705,
+      "deadline_accuracy": 0.8974,
+      "label": "clean",
+      "wrong_deadlines_stated": 0.2692,
+      "wrong_deadlines_stated_policy": 0.2051
+    },
+    "real_photo": {
+      "accuracy": 1.0,
+      "deadline_accuracy": 1.0,
+      "label": "real photo",
+      "wrong_deadlines_stated": 0.2,
+      "wrong_deadlines_stated_policy": 0.1
+    },
+    "role": "main",
+    "simulated": {
+      "accuracy": 0.865,
+      "deadline_accuracy": 0.726,
+      "label": "simulated photo (synthetic)",
+      "wrong_deadlines_stated": 0.2051,
+      "wrong_deadlines_stated_policy": 0.1538
+    }
+  },
+  "ocr_llm-qwen3_4b_2507-plain-psm3-bin0-pre-original": {
+    "real_photo": {
+      "accuracy": 0.9074,
+      "deadline_accuracy": 1.0,
+      "label": "real photo",
+      "wrong_deadlines_stated": 0.0,
+      "wrong_deadlines_stated_policy": 0.0
+    },
+    "role": "ablation:photo_original"
+  },
+  "oracle_text-qwen3_4b_2507-plain": {
+    "clean": {
+      "accuracy": 0.9771,
+      "deadline_accuracy": 1.0,
+      "label": "clean",
+      "wrong_deadlines_stated": 0.25,
+      "wrong_deadlines_stated_policy": 0.2372
+    },
+    "role": "reference:oracle_text"
+  }
+}
