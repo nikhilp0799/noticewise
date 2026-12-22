@@ -3,6 +3,7 @@ import type { Metadata, Viewport } from "next";
 import localFont from "next/font/local";
 import type { ReactNode } from "react";
 
+import { siteUrl } from "@/lib/site";
 import { paletteCss } from "@/theme/palettes";
 import "./globals.css";
 
@@ -16,6 +17,7 @@ const atkinson = localFont({
 });
 
 export const metadata: Metadata = {
+  metadataBase: siteUrl(),
   title: "noticewise: understand confusing letters (in development)",
   description:
     "noticewise is an app in development that explains confusing letters in plain words and helps you catch mistakes before you send a form. Tell us what would help.",
@@ -23,6 +25,12 @@ export const metadata: Metadata = {
     title: "noticewise (in development)",
     description: "Understand any letter. Catch mistakes before you send a form.",
     type: "website",
+  },
+  // The picture itself comes from opengraph-image.tsx and twitter-image.tsx.
+  twitter: {
+    card: "summary_large_image",
+    title: "noticewise (in development)",
+    description: "Understand any letter. Catch mistakes before you send a form.",
   },
 };
 
