@@ -20,7 +20,7 @@ export const SURVEY_HREF = "#survey";
 
 export const HERO = {
   badge: "In development",
-  headline: ["Understand any letter.", "Fill forms without mistakes."],
+  headline: ["Understand any letter.", "Catch mistakes before you send a form."],
   subhead:
     "noticewise reads a confusing letter with you, tells you in plain words what it means and what to do next, and helps you get the form right. Your letters never go to an outside AI company.",
   cta: "Join early access",
