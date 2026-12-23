@@ -42,7 +42,7 @@ QUESTION_TYPES: Final = (
 MODEL_SPLITS: Final = ("train", "val", "test", "test_unseen_layout")
 FRACTION_TOLERANCE: Final = 1e-9
 
-Status = Literal["accepted", "needs_review", "rejected"]
+PhotoTier = Literal["full", "value_only"]  # see data/dataset/tiers.py
 FloatRange = tuple[float, float]
 IntRange = tuple[int, int]
 
@@ -56,7 +56,8 @@ class Sources(_Frozen):
     printsets: tuple[Path, ...] = ()
     curated_photos: Path | None = None
     audit: Path | None = None
-    photo_statuses: tuple[Status, ...] = ("accepted",)
+    # Label-quality tiers of real photos that become items (data/dataset/tiers.py).
+    photo_tiers: tuple[PhotoTier, ...] = ("full",)
 
     @field_validator("synthetic_runs", "printsets", mode="after")
     @classmethod

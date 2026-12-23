@@ -16,8 +16,12 @@ sources:
     - data/printsets/printset-s0-n40
   curated_photos: data/photos/curated
   audit: data/photos/audit
-  # Only these ingest statuses become items; the others are listed as excluded.
-  photo_statuses: [accepted]
+  # Label-quality tiers of real photos that become items (data/dataset/tiers.py); the
+  # others are listed as excluded with their reason. full: accepted, scored on values and
+  # boxes. value_only: in needs_review for geometry only (curl, fold, alignment) with a QR
+  # code read, scored on answers only. Rejected (no QR) and held photos never enter.
+  # value_only added on 2026-12-22 (follow-up 23).
+  photo_tiers: [full, value_only]
 
 split:
   # Changing the salt, the fractions or the held-out layouts moves items between splits.

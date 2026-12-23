@@ -133,6 +133,9 @@ def _item_counts(items: Sequence[Item]) -> dict[str, Any]:
         "items_by_split_source": _nested((i.split, i.source) for i in items),
         "items_by_split_layout": _nested((i.split, i.layout) for i in items),
         "items_by_split_condition": _nested((i.split, i.source, i.condition) for i in items),
+        "real_photos_by_split_tier": _nested(
+            (i.split, str(i.label_tier)) for i in items if i.source == "real_photo"
+        ),
     }
 
 
@@ -281,6 +284,7 @@ def run_splits(
         "inputs": _inputs(cfg, root),
         "notices": len(notices),
         **_item_counts(items),
+        "photo_tiers": dict(sorted(Counter(photos.tiers.values()).items())),
         "excluded_photos": photos.excluded,
         "leakage": leakage,
     }

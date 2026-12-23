@@ -22,6 +22,9 @@ ImageVariant = Literal["original", "inpainted"]
 InFrame = Literal["full", "partial", "none"]
 BoxTolerance = Literal["exact", "real_paper"]
 UnanswerableReason = Literal["other_page", "ssn_masked", "not_printed", "out_of_frame", "cut_off"]
+# Which labels of a real photo can be trusted (data/dataset/tiers.py): "full" scores values
+# and boxes, "value_only" scores answers only. Never pooled in results.
+LabelTier = Literal["full", "value_only"]
 Point = tuple[float, float]
 Box = tuple[float, float, float, float]
 
@@ -87,6 +90,7 @@ class Item(_Frozen):
     photo_id: str | None = None
     ingest_split: Literal["calibration", "evaluation"] | None = None
     status: Literal["accepted", "needs_review"] | None = None
+    label_tier: LabelTier | None = None
     augmentation: Augmentation | None = None
     fields: tuple[ItemField, ...]
 
@@ -111,7 +115,19 @@ class Item(_Frozen):
                 raise ValueError("real photos keep both the original and the inpainted image")
             if self.box_tolerance != "real_paper":
                 raise ValueError("real-photo boxes carry the real-paper tolerance")
-        elif self.photo_id is not None or self.box_tolerance != "exact":
+            if (self.status, self.label_tier) not in (
+                ("accepted", "full"),
+                ("needs_review", "value_only"),
+            ):
+                raise ValueError(
+                    "a real photo is full (accepted) or value_only (needs_review), "
+                    f"not {self.label_tier} with status {self.status}"
+                )
+        elif self.label_tier is not None:
+            raise ValueError("only real photos have a label tier")
+        if self.source != "real_photo" and (
+            self.photo_id is not None or self.box_tolerance != "exact"
+        ):
             raise ValueError("clean and augmented items have exact boxes and no photo id")
         if (self.split == "calibration") != (self.rule == "calibration_photo"):
             raise ValueError("the calibration split comes only from the calibration-photo rule")
@@ -164,9 +180,14 @@ class Question(_Frozen):
     withheld_answer: Any = None
     withheld_pages: tuple[int, ...] = ()
     box_tolerance: BoxTolerance
+    # Real photos only. A value_only question is scored on its answer; its evidence boxes
+    # are where the unaligned mapping put them and are never scored.
+    label_tier: LabelTier | None = None
 
     @model_validator(mode="after")
     def _answer_matches(self) -> Self:
+        if (self.label_tier is None) != (self.source != "real_photo"):
+            raise ValueError("real-photo questions, and only they, carry a label tier")
         if self.answerable:
             if self.answer is None or not self.evidence or self.unanswerable_reason is not None:
                 raise ValueError("an answerable question needs an answer and evidence")

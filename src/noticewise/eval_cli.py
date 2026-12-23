@@ -19,6 +19,7 @@ if TYPE_CHECKING:
     from noticewise.evals.config import EvalConfig
     from noticewise.evals.run import GeneratorFactory
     from noticewise.evals.tracking import Tracker
+    from noticewise.vision.runtime import Generator, ModelSpec
 
 eval_app = typer.Typer(help="Evaluate document reading (Step 3).", no_args_is_help=True)
 
@@ -31,6 +32,13 @@ def generator_factory() -> GeneratorFactory:  # pragma: no cover - replaced in t
     from noticewise.vision.runtime import load_generator
 
     return load_generator
+
+
+def cache_only_factory(spec: ModelSpec) -> Generator:
+    """Stands in for every model in a --cache-only run: any cache miss stops the run."""
+    from noticewise.evals.run import EvalError
+
+    raise EvalError(f"--cache-only: an output of {spec.repo} is not cached; no model is loaded")
 
 
 def make_tracker(cfg: EvalConfig, enabled: bool) -> Tracker:
@@ -96,9 +104,23 @@ def run_cmd(
         bool, typer.Option("--main-only", help="Test only: skip the declared ablations.")
     ] = False,
     track: Annotated[bool, typer.Option("--track/--no-track", help="Log to MLflow.")] = True,
+    dry_run: Annotated[
+        bool,
+        typer.Option(
+            "--dry-run",
+            help="Test only: list the images each planned run would send to a model (cache "
+            "misses). Loads no model and writes nothing.",
+        ),
+    ] = False,
+    cache_only: Annotated[
+        bool,
+        typer.Option(
+            "--cache-only", help="Val only: fail instead of loading a model on a cache miss."
+        ),
+    ] = False,
 ) -> None:
     """Val: selection stages and tau. Test and unseen: the frozen setting and ablations."""
-    from noticewise.evals.campaign import run_test, run_val, val_metrics_file
+    from noticewise.evals.campaign import plan_test, run_test, run_val, val_metrics_file
     from noticewise.evals.config import SPLIT_NAMES
     from noticewise.evals.freeze import FreezeError
     from noticewise.evals.run import EvalError, ModelPool
@@ -106,7 +128,24 @@ def run_cmd(
 
     try:
         cfg, root = _load(config)
-        pool = ModelPool(generator_factory())
+        if dry_run:
+            if split == "val":
+                raise EvalError("--dry-run is for test runs; use --cache-only on val")
+            plan = plan_test(cfg, pipeline, SPLIT_NAMES[split], root)
+            for run in plan["runs"]:
+                typer.echo(
+                    f"{run['run']} ({run['role']}): {run['images']} images, "
+                    f"{len(run['missing'])} not cached"
+                    + (": " + ", ".join(run["missing"]) if run["missing"] else "")
+                )
+            typer.echo(
+                f"{plan['model_calls']} model calls; "
+                + ("needs --rerun-reason" if plan["needs_rerun_reason"] else "first run")
+            )
+            return
+        if cache_only and split != "val":
+            raise EvalError("--cache-only is for val; check a test run with --dry-run")
+        pool = ModelPool(cache_only_factory if cache_only else generator_factory())
         tracker = make_tracker(cfg, track)
         if split == "val":
             selection = run_val(

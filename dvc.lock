@@ -211,24 +211,28 @@ stages:
       nfiles: 568
     - path: src/noticewise/data/dataset/build.py
       hash: md5
-      md5: c3796c1c40c0258cf50c55a52bde4e3d
-      size: 18162
+      md5: c429c8e17ac5e30719ae6cbc940f3d02
+      size: 18380
     - path: src/noticewise/data/dataset/config.py
       hash: md5
-      md5: 5ac611f2860bb67e9b6db4eac3ec7dbc
-      size: 8007
+      md5: a48a007f7394568f3199506cc96dbe23
+      size: 8101
     - path: src/noticewise/data/dataset/items.py
       hash: md5
-      md5: 137cc6ee09358cc2ecbb8d536423e3c1
-      size: 11958
+      md5: 5aa89f48f1088f765c50473cc90c333f
+      size: 12671
     - path: src/noticewise/data/dataset/schema.py
       hash: md5
-      md5: a2eed66a64c187d0aed17987b51bd82c
-      size: 7299
+      md5: 96562f8872c79c191da593d55d24f5ec
+      size: 8430
     - path: src/noticewise/data/dataset/splits.py
       hash: md5
       md5: 87650db97cad2f8572f8765ceedf37fd
       size: 5336
+    - path: src/noticewise/data/dataset/tiers.py
+      hash: md5
+      md5: d6c8dcf6113a9085a40c45dd2d9e1cca
+      size: 4951
     - path: src/noticewise/data/photos/mask.py
       hash: md5
       md5: 1d66c3b9ccc36098518b24f3ce534fdf
@@ -243,8 +247,9 @@ stages:
           - data/printsets/printset-s0-n40
           curated_photos: data/photos/curated
           audit: data/photos/audit
-          photo_statuses:
-          - accepted
+          photo_tiers:
+          - full
+          - value_only
         split:
           version: 1
           salt: noticewise-split-v1
@@ -257,17 +262,17 @@ stages:
     outs:
     - path: data/dataset/splits
       hash: md5
-      md5: f9cab33e6bc0a7d459534406837dd57c.dir
-      size: 115481686
-      nfiles: 31
+      md5: 1a2071c22cce957646c35273f5bdf08c.dir
+      size: 245988456
+      nfiles: 63
   augment:
     cmd: uv run noticewise data build-dataset --step augment
     deps:
     - path: data/dataset/splits
       hash: md5
-      md5: f9cab33e6bc0a7d459534406837dd57c.dir
-      size: 115481686
-      nfiles: 31
+      md5: 1a2071c22cce957646c35273f5bdf08c.dir
+      size: 245988456
+      nfiles: 63
     - path: data/synthetic/s1-n200
       hash: md5
       md5: d78464268dae4bd7486d134108b47786.dir
@@ -438,26 +443,26 @@ stages:
     outs:
     - path: data/dataset/augmented
       hash: md5
-      md5: d2a7d5b1a5322ce4d7f1a555067405fd.dir
-      size: 598061844
+      md5: 6bc2423558edf181cafa0b01eea9496f.dir
+      size: 598075290
       nfiles: 749
   questions:
     cmd: uv run noticewise data build-dataset --step questions
     deps:
     - path: data/dataset/augmented
       hash: md5
-      md5: d2a7d5b1a5322ce4d7f1a555067405fd.dir
-      size: 598061844
+      md5: 6bc2423558edf181cafa0b01eea9496f.dir
+      size: 598075290
       nfiles: 749
     - path: data/dataset/splits
       hash: md5
-      md5: f9cab33e6bc0a7d459534406837dd57c.dir
-      size: 115481686
-      nfiles: 31
+      md5: 1a2071c22cce957646c35273f5bdf08c.dir
+      size: 245988456
+      nfiles: 63
     - path: src/noticewise/data/dataset/questions.py
       hash: md5
-      md5: ae9ef84b4d8298529fd77fc1eb8593fa
-      size: 11206
+      md5: 5da0c37e10b1e56a52006ee14bf85f2a
+      size: 11250
     - path: src/noticewise/evals/answers.py
       hash: md5
       md5: 3caddf60165808e7d9a2a5c0b0630bd8
@@ -552,25 +557,25 @@ stages:
     outs:
     - path: data/dataset/questions
       hash: md5
-      md5: 6976a3f704c052432f9e94cf0b2faf8e.dir
-      size: 16527581
+      md5: 47478b7248865d41d2351605ac050e38.dir
+      size: 17212676
       nfiles: 3
   eval_simulated:
     cmd: uv run noticewise eval build-simulated
     deps:
     - path: data/dataset/splits
       hash: md5
-      md5: f9cab33e6bc0a7d459534406837dd57c.dir
-      size: 115481686
-      nfiles: 31
+      md5: 1a2071c22cce957646c35273f5bdf08c.dir
+      size: 245988456
+      nfiles: 63
     - path: src/noticewise/data/dataset/augment.py
       hash: md5
       md5: a088c0dc1407656a76ebc600e9b170fb
       size: 10584
     - path: src/noticewise/data/dataset/questions.py
       hash: md5
-      md5: ae9ef84b4d8298529fd77fc1eb8593fa
-      size: 11206
+      md5: 5da0c37e10b1e56a52006ee14bf85f2a
+      size: 11250
     - path: src/noticewise/data/photos/simulate.py
       hash: md5
       md5: e8e5ff5176b3360be06e3682e32a5c3d
@@ -829,8 +834,8 @@ stages:
     outs:
     - path: data/eval/simulated
       hash: md5
-      md5: a34fdf3e9603f878dbe44637eb08fad3.dir
-      size: 153104053
+      md5: 4290a518894f41a0907f2d586b45e45e.dir
+      size: 153140161
       nfiles: 193
   eval_val_ocr_llm:
     cmd: uv run --extra models --extra tracking noticewise eval run --pipeline 
@@ -838,23 +843,23 @@ stages:
     deps:
     - path: data/dataset/questions
       hash: md5
-      md5: 6976a3f704c052432f9e94cf0b2faf8e.dir
-      size: 16527581
+      md5: 47478b7248865d41d2351605ac050e38.dir
+      size: 17212676
       nfiles: 3
     - path: data/dataset/splits
       hash: md5
-      md5: f9cab33e6bc0a7d459534406837dd57c.dir
-      size: 115481686
-      nfiles: 31
+      md5: 1a2071c22cce957646c35273f5bdf08c.dir
+      size: 245988456
+      nfiles: 63
     - path: data/eval/simulated
       hash: md5
-      md5: a34fdf3e9603f878dbe44637eb08fad3.dir
-      size: 153104053
+      md5: 4290a518894f41a0907f2d586b45e45e.dir
+      size: 153140161
       nfiles: 193
     - path: src/noticewise/evals
       hash: md5
-      md5: 204debb429fea135e0e485c4527a892b.dir
-      size: 345001
+      md5: 76915b2e226fa8793ed9a878f22ab541.dir
+      size: 364009
       nfiles: 30
     - path: src/noticewise/vision
       hash: md5
@@ -931,36 +936,36 @@ stages:
     outs:
     - path: data/eval/runs/val/ocr_llm
       hash: md5
-      md5: 5a14f8667636cd095ff1203077fb4149.dir
-      size: 3377278
+      md5: 00555df2513429966340858822dc24ac.dir
+      size: 3377330
       nfiles: 21
     - path: docs/results/step3_metrics/val_ocr_llm.json
       hash: md5
-      md5: 46cc28a3d8fc23bab4d46a2f4269fd72
-      size: 503
+      md5: 4bf1a6637180d6e601fa571bfc2b27bb
+      size: 516
   eval_val_vlm:
     cmd: uv run --extra models --extra tracking noticewise eval run --pipeline 
       vlm --split val
     deps:
     - path: data/dataset/questions
       hash: md5
-      md5: 6976a3f704c052432f9e94cf0b2faf8e.dir
-      size: 16527581
+      md5: 47478b7248865d41d2351605ac050e38.dir
+      size: 17212676
       nfiles: 3
     - path: data/dataset/splits
       hash: md5
-      md5: f9cab33e6bc0a7d459534406837dd57c.dir
-      size: 115481686
-      nfiles: 31
+      md5: 1a2071c22cce957646c35273f5bdf08c.dir
+      size: 245988456
+      nfiles: 63
     - path: data/eval/simulated
       hash: md5
-      md5: a34fdf3e9603f878dbe44637eb08fad3.dir
-      size: 153104053
+      md5: 4290a518894f41a0907f2d586b45e45e.dir
+      size: 153140161
       nfiles: 193
     - path: src/noticewise/evals
       hash: md5
-      md5: 204debb429fea135e0e485c4527a892b.dir
-      size: 345001
+      md5: 76915b2e226fa8793ed9a878f22ab541.dir
+      size: 364009
       nfiles: 30
     - path: src/noticewise/vision
       hash: md5
@@ -1038,13 +1043,13 @@ stages:
     outs:
     - path: data/eval/runs/val/vlm
       hash: md5
-      md5: 7ad1d24d4b3bffd6c2832ab3cf6ff97a.dir
-      size: 4622549
+      md5: 30a9d4391680d9390f92c4f21a1410b3.dir
+      size: 4622627
       nfiles: 25
     - path: docs/results/step3_metrics/val_vlm.json
       hash: md5
-      md5: c03f90b93fa7780c7eba0110eeab19f5
-      size: 489
+      md5: bd3cbccaeedba652af0bbf370d349fa6
+      size: 502
   eval_test_ocr_llm:
     cmd:
     - uv run --extra models --extra tracking noticewise eval run --pipeline 
@@ -1054,23 +1059,23 @@ stages:
     deps:
     - path: data/dataset/questions
       hash: md5
-      md5: 6976a3f704c052432f9e94cf0b2faf8e.dir
-      size: 16527581
+      md5: 47478b7248865d41d2351605ac050e38.dir
+      size: 17212676
       nfiles: 3
     - path: data/dataset/splits
       hash: md5
-      md5: f9cab33e6bc0a7d459534406837dd57c.dir
-      size: 115481686
-      nfiles: 31
+      md5: 1a2071c22cce957646c35273f5bdf08c.dir
+      size: 245988456
+      nfiles: 63
     - path: data/eval/simulated
       hash: md5
-      md5: a34fdf3e9603f878dbe44637eb08fad3.dir
-      size: 153104053
+      md5: 4290a518894f41a0907f2d586b45e45e.dir
+      size: 153140161
       nfiles: 193
     - path: src/noticewise/evals
       hash: md5
-      md5: 204debb429fea135e0e485c4527a892b.dir
-      size: 345001
+      md5: 76915b2e226fa8793ed9a878f22ab541.dir
+      size: 364009
       nfiles: 30
     - path: src/noticewise/vision
       hash: md5
@@ -1118,22 +1123,22 @@ stages:
     outs:
     - path: data/eval/runs/test/ocr_llm
       hash: md5
-      md5: ea0be90f37cf26d30e1bb6b8b4e9e6df.dir
-      size: 2533344
+      md5: ac30caf7cd6f98133c9d48f70042a606.dir
+      size: 2858479
       nfiles: 16
     - path: data/eval/runs/test_unseen_layout/ocr_llm
       hash: md5
-      md5: 631587fcd6544cc8bfa808efd299be8a.dir
-      size: 2674572
+      md5: 98422c5c933959a9c102872445a9304f.dir
+      size: 2917286
       nfiles: 16
     - path: docs/results/step3_metrics/test_ocr_llm.json
       hash: md5
-      md5: dbb7e897418e3c85a39bacb6002afa3d
-      size: 1768
+      md5: 6bb58e6f95eeb294c81470e5b886c033
+      size: 2479
     - path: docs/results/step3_metrics/test_unseen_layout_ocr_llm.json
       hash: md5
-      md5: dca5fd6f153761e10e2a85e9ccafa7e6
-      size: 1746
+      md5: a52c454253874c48794c8c935f083683
+      size: 2458
   eval_test_vlm:
     cmd:
     - uv run --extra models --extra tracking noticewise eval run --pipeline vlm 
@@ -1143,23 +1148,23 @@ stages:
     deps:
     - path: data/dataset/questions
       hash: md5
-      md5: 6976a3f704c052432f9e94cf0b2faf8e.dir
-      size: 16527581
+      md5: 47478b7248865d41d2351605ac050e38.dir
+      size: 17212676
       nfiles: 3
     - path: data/dataset/splits
       hash: md5
-      md5: f9cab33e6bc0a7d459534406837dd57c.dir
-      size: 115481686
-      nfiles: 31
+      md5: 1a2071c22cce957646c35273f5bdf08c.dir
+      size: 245988456
+      nfiles: 63
     - path: data/eval/simulated
       hash: md5
-      md5: a34fdf3e9603f878dbe44637eb08fad3.dir
-      size: 153104053
+      md5: 4290a518894f41a0907f2d586b45e45e.dir
+      size: 153140161
       nfiles: 193
     - path: src/noticewise/evals
       hash: md5
-      md5: 204debb429fea135e0e485c4527a892b.dir
-      size: 345001
+      md5: 76915b2e226fa8793ed9a878f22ab541.dir
+      size: 364009
       nfiles: 30
     - path: src/noticewise/vision
       hash: md5
@@ -1207,19 +1212,19 @@ stages:
     outs:
     - path: data/eval/runs/test/vlm
       hash: md5
-      md5: 4e3655dd0d0dcefdecfe769f1b5f7537.dir
-      size: 6480972
+      md5: 1097895609a0a8d43b5e01f5a6447b16.dir
+      size: 7143738
       nfiles: 24
     - path: data/eval/runs/test_unseen_layout/vlm
       hash: md5
-      md5: bc4d47179f97d82ecba2ccdfa7379b53.dir
-      size: 2776528
+      md5: 7c3e2ffdccdd8e4c80134f1ee082c9c7.dir
+      size: 3023762
       nfiles: 12
     - path: docs/results/step3_metrics/test_unseen_layout_vlm.json
       hash: md5
-      md5: cf460fc6090219adf22c0d04eff6becc
-      size: 1628
+      md5: 3d41fa4f9b1a0d8deef7d4cdcfded8c4
+      size: 2334
     - path: docs/results/step3_metrics/test_vlm.json
       hash: md5
-      md5: 66d71459362c9a9f847611a8fad2290e
-      size: 3685
+      md5: 1693fb9b59d90ec3bd75a388534f2652
+      size: 5106

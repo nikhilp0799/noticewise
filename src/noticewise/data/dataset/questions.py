@@ -293,6 +293,7 @@ def questions_for(item: Item, notice: Notice, settings: QuestionSettings) -> Gen
                 withheld_answer=withheld,
                 withheld_pages=pages,
                 box_tolerance=item.box_tolerance,
+                label_tier=item.label_tier,
             )
         )
     return Generated(out, dropped)

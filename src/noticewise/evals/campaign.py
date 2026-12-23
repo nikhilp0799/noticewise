@@ -6,6 +6,9 @@
   Written to ``<runs>/val/<pipeline>/selection.json``.
 - **test, unseen:** refused unless the config is frozen and unchanged (``freeze.py``); the
   frozen setting on every source, then the ablations declared in the config, each once.
+- **dry run** (``plan_test``): the same checks and the same planned runs, but only the cache
+  is read, so a rerun can show beforehand which images would call a model. Nothing is
+  written to the ledger or the runs.
 """
 
 from __future__ import annotations
@@ -14,10 +17,12 @@ import json
 from pathlib import Path
 from typing import Any, Final
 
+from noticewise.evals.cache import JsonCache
 from noticewise.evals.config import EvalConfig, FrozenPipeline, OcrLlmPlan, VlmPlan
 from noticewise.evals.freeze import (
     LEDGER_FILE,
     finish_test_run,
+    read_ledger,
     require_frozen,
     start_test_run,
 )
@@ -31,6 +36,9 @@ from noticewise.evals.run import (
     RunSpec,
     execute,
     load_eval_set,
+    make_extractor,
+    missing_from_cache,
+    planned_images,
     write_run,
 )
 from noticewise.evals.select import Candidate, choose, tau_for
@@ -268,6 +276,35 @@ def run_test(
         encoding="utf-8",
     )
     return summary
+
+
+def plan_test(cfg: EvalConfig, pipeline: PipelineName, split: str, root: Path) -> dict[str, Any]:
+    """What ``run_test`` would do, from the cache alone: for every planned run, the images
+    it reads and those that are not cached (each would be one model call)."""
+    frozen_block = require_frozen(cfg, root)
+    frozen = getattr(frozen_block, pipeline)
+    if frozen is None:
+        raise EvalError(f"no frozen settings for {pipeline}")
+    eval_set = load_eval_set(cfg, split, root)
+    cache = JsonCache(cfg.paths.cache / "generations")
+    runs: list[dict[str, Any]] = []
+    for spec in planned_test_runs(cfg, pipeline, split, frozen):
+        extractor = make_extractor(cfg, spec.settings, root, eval_set.notices)
+        missing = missing_from_cache(spec, eval_set, extractor, cache)
+        images = len(planned_images(spec, eval_set.subset(spec.sources)))
+        runs.append({"run": spec.name, "role": spec.role, "images": images, "missing": missing})
+    finished = [
+        e
+        for e in read_ledger(cfg.paths.results / LEDGER_FILE)
+        if e["event"] == "finished" and (e["pipeline"], e["split"]) == (pipeline, split)
+    ]
+    return {
+        "pipeline": pipeline,
+        "split": split,
+        "needs_rerun_reason": bool(finished),
+        "runs": runs,
+        "model_calls": sum(len(r["missing"]) for r in runs),
+    }
 
 
 def val_metrics_file(cfg: EvalConfig, pipeline: PipelineName, selection: dict[str, Any]) -> Path:

@@ -8,7 +8,7 @@
   "real_photo": {
     "accuracy": 1.0,
     "deadline_accuracy": 1.0,
-    "label": "real photo",
+    "label": "real photo, full labels",
     "wrong_deadlines_stated": 0.0
   },
   "simulated": {

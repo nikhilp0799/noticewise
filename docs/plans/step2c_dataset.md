@@ -78,6 +78,13 @@ is yours. Each comes with my recommendation.
    - The `needs_review` photo `ph_bf0ae6884cf9` is a false alarm (see 2B), but it stays out
      by rule. It is counted in the manifest as excluded.
    - This is a config switch (`photo_statuses`).
+   - *Changed 2026-12-22 (follow-up 23):* the switch is now `photo_tiers`, a label-quality
+     tier per photo (`src/noticewise/data/dataset/tiers.py`). `full` is an accepted photo,
+     scored on values and boxes. `value_only` is a `needs_review` photo held for geometry
+     only (curl, fold, alignment), with a QR code read: the QR names the notice, so every
+     answer is known; boxes are not scored. Rejected photos (no QR) and held ones (blur, or
+     box error that could cross the frame edge) stay out. Items and questions carry
+     `label_tier`, and results report the tiers separately, never pooled.
 8. **Real-photo items use the fiducial-inpainted image** (2B `inpaint_fiducials`). The
    markers and QR codes are a cue that only real photos carry. The un-inpainted curated
    path is kept on the item for reference.

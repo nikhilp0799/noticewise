@@ -5,9 +5,10 @@ name -->`` markers and are rewritten on every run; everything outside them is pr
 never touched. A report that does not exist yet is created with every block.
 
 Rules the tables follow: every row names its source, simulated photos are labelled
-"simulated photo (synthetic)" and never pooled with real photos (change C5), real-photo
-rows say how few images they rest on, and latency comes only from the dedicated runs
-(change C4).
+"simulated photo (synthetic)" and never pooled with real photos (change C5), real photos
+are split by label-quality tier (full labels, values only) and never pooled either,
+real-photo rows say how few images they rest on, and latency comes only from the
+dedicated runs (change C4).
 """
 
 from __future__ import annotations
@@ -24,8 +25,15 @@ from noticewise.evals.config import EvalConfig
 from noticewise.evals.errors import Failure, analyse
 from noticewise.evals.freeze import LEDGER_FILE, read_ledger
 from noticewise.evals.latency import LATENCY_FILE
-from noticewise.evals.metrics import SOURCE_LABELS, ItemRow, Row
-from noticewise.evals.run import load_eval_set, read_extractions, read_item_rows, read_rows
+from noticewise.evals.metrics import ItemRow, Row
+from noticewise.evals.run import (
+    REPORT_SOURCE_LABELS,
+    VALUE_ONLY_SOURCE,
+    load_eval_set,
+    read_extractions,
+    read_item_rows,
+    read_rows,
+)
 from noticewise.vision.schema import Extraction
 
 REPORT_FILE: Final = "step3_document_vision.md"
@@ -36,10 +44,13 @@ SPLITS: Final = (
 )
 PIPELINES: Final = ("ocr_llm", "vlm")
 PIPELINE_NAMES: Final = {"ocr_llm": "A: OCR + text model", "vlm": "B: vision-language model"}
-SOURCE_ORDER: Final = ("clean", "real_photo", "simulated")
+REAL_SOURCES: Final = ("real_photo", VALUE_ONLY_SOURCE)
+SOURCE_ORDER: Final = ("clean", *REAL_SOURCES, "simulated")
 SIMULATED_NOTE: Final = (
     "Rows labelled *simulated photo (synthetic)* come from the evaluation-only simulated set "
-    "(decision 4). They are never pooled with real photos."
+    "(decision 4). They are never pooled with real photos. Real photos are split by label "
+    "tier: *full labels* (accepted photos, values and boxes scored) and *values only* "
+    "(photos whose mapped boxes are off; answers scored, boxes not)."
 )
 PROVISIONAL_BELOW: Final = 20
 BLOCK_RE: Final = re.compile(
@@ -83,8 +94,8 @@ def table(header: Sequence[str], rows: Sequence[Sequence[str]]) -> str:
 
 
 def source_label(source: str, items: int | None = None) -> str:
-    label = SOURCE_LABELS.get(source, source)
-    if source == "real_photo" and items is not None and items < PROVISIONAL_BELOW:
+    label = REPORT_SOURCE_LABELS.get(source, source)
+    if source in REAL_SOURCES and items is not None and items < PROVISIONAL_BELOW:
         return f"{label} (provisional: {items} images)"
     return label
 
@@ -338,6 +349,78 @@ def block_breakdowns(cfg: EvalConfig) -> str:
     return "\n".join(out)
 
 
+def _condition_cells(s: dict[str, Any] | None) -> list[str]:
+    if s is None:
+        return ["-", "-", "-"]
+    return [
+        pct(s["accuracy"]),
+        f"{s['wrong_deadlines_stated_count']} / {s['deadline_questions']}",
+        pct(s["missed_rate"]),
+    ]
+
+
+def block_conditions(cfg: EvalConfig) -> str:
+    """Real photos by capture condition, per split and label tier, both pipelines side by
+    side, with the counts each row rests on."""
+    out = []
+    for split, title in SPLITS:
+        runs = runs_in(cfg, split)
+        mains = {p: _main(runs, p) for p in PIPELINES}
+        rows = []
+        for source in REAL_SOURCES:
+            per_pipeline = {
+                p: (m["by_source"].get(source) or {}).get("by_condition", {}) if m else {}
+                for p, m in mains.items()
+            }
+            for condition in sorted({c for by in per_pipeline.values() for c in by}):
+                first = next(by[condition] for by in per_pipeline.values() if condition in by)
+                rows.append(
+                    [
+                        REPORT_SOURCE_LABELS[source],
+                        condition,
+                        str(first["items"]),
+                        str(first["notices"]),
+                        str(first["answerable"]),
+                        *(
+                            c
+                            for p in PIPELINES
+                            for c in _condition_cells(per_pipeline[p].get(condition))
+                        ),
+                    ]
+                )
+        out.append(f"#### {title}\n")
+        out.append(
+            table(
+                [
+                    "label tier",
+                    "condition",
+                    "photos",
+                    "notices",
+                    "answerable questions",
+                    "A accuracy",
+                    "A wrong deadlines stated",
+                    "A missed",
+                    "B accuracy",
+                    "B wrong deadlines stated",
+                    "B missed",
+                ],
+                rows,
+            )
+            + "\n"
+            if rows
+            else "No real photos.\n"
+        )
+    out.append(
+        "Main runs, no abstention policy. Wrong deadlines stated is wrong, unsupported or "
+        "invalid deadline answers over deadline questions, as counts: most rows rest on one "
+        "to three photos of one or two notices, so they are examples, not estimates. A field "
+        "that is in frame but unreadable (glare, dim light) still counts as answerable, so "
+        "abstaining on it scores as missed (follow-up 5). Simulated photos per recipe are "
+        "in the breakdowns above.\n"
+    )
+    return "\n".join(out)
+
+
 def block_cost(cfg: EvalConfig) -> str:
     rows = []
     for split, title in SPLITS:
@@ -388,7 +471,8 @@ def block_cost(cfg: EvalConfig) -> str:
             rows,
         )
         + "\n\nMemory, tokens and boxes come from the main runs; latency only from the "
-        "dedicated runs below (change C4). IoU counts correct answers with a box only.\n"
+        "dedicated runs below (change C4). IoU counts correct answers with a box only; "
+        "values-only photos have no IoU or corner error, since their mapped geometry is off.\n"
     )
 
 
@@ -506,9 +590,9 @@ def block_curves(cfg: EvalConfig) -> str:
                 continue
             for source in SOURCE_ORDER:
                 block = main["by_source"].get(source)
-                if block is None or source == "real_photo":
+                if block is None or source in REAL_SOURCES:
                     continue
-                label = f"{pipeline}, {SOURCE_LABELS[source]}"
+                label = f"{pipeline}, {REPORT_SOURCE_LABELS[source]}"
                 if kind == "risk":
                     series[label] = [
                         (p["coverage"], p["risk"])
@@ -558,7 +642,7 @@ def block_resolution(cfg: EvalConfig) -> str:
             block = run["by_source"].get(source)
             if block is None:
                 continue
-            label = SOURCE_LABELS[source]
+            label = REPORT_SOURCE_LABELS.get(source, source)
             acc = block["no_policy"]["accuracy"]
             points.setdefault(label, []).append((s["image_tokens"], acc or 0.0))
             rows.append(
@@ -601,7 +685,7 @@ def block_errors(failures: dict[str, list[Failure]] | None) -> str:
                 [
                     str(n),
                     r.split,
-                    SOURCE_LABELS.get(r.source, r.source),
+                    REPORT_SOURCE_LABELS.get(r.source, r.source),
                     r.type,
                     r.outcome + (" (dangerous)" if r.dangerous else ""),
                     num(r.confidence, 2),
@@ -669,6 +753,7 @@ BLOCKS: Final[tuple[str, ...]] = (
     "setup",
     "selection",
     "headline",
+    "conditions",
     "breakdowns",
     "cost",
     "latency",
@@ -685,6 +770,7 @@ def render_blocks(cfg: EvalConfig, failures: dict[str, list[Failure]] | None) ->
         "setup": lambda: block_setup(cfg),
         "selection": lambda: block_selection(cfg),
         "headline": lambda: block_headline(cfg),
+        "conditions": lambda: block_conditions(cfg),
         "breakdowns": lambda: block_breakdowns(cfg),
         "cost": lambda: block_cost(cfg),
         "latency": lambda: block_latency(cfg),
@@ -728,6 +814,9 @@ def build_failures(
             items |= {i.item_id: i for i in eval_set.items}
             questions |= {q.question_id: q for qs in eval_set.questions.values() for q in qs}
         if rows:
+            if crops:  # the list can change between reports: drop the previous crops first
+                for old in (cfg.paths.results / ASSETS_DIR).glob(f"{pipeline}_[0-9][0-9]_q_*.jpg"):
+                    old.unlink()
             out[pipeline] = analyse(
                 rows,
                 questions,
