@@ -1,0 +1,265 @@
+{
+  "ocr_llm": {
+    "conditions_after": {
+      "low_power_mode": "0",
+      "machine": "arm64",
+      "power_source": "Now drawing from 'AC Power'",
+      "system": "Darwin 27.2.0",
+      "thermal": "Note: No thermal warning level has been recorded\nNote: No performance warning level has been recorded\nNote: No CPU power status has been recorded",
+      "time": "2026-12-22T18:36:04+00:00"
+    },
+    "conditions_before": {
+      "low_power_mode": "0",
+      "machine": "arm64",
+      "power_source": "Now drawing from 'AC Power'",
+      "system": "Darwin 27.2.0",
+      "thermal": "Note: No thermal warning level has been recorded\nNote: No performance warning level has been recorded\nNote: No CPU power status has been recorded",
+      "time": "2026-12-22T18:23:04+00:00"
+    },
+    "cooldown_s": 600,
+    "median_generate_s": 12.491,
+    "median_prepare_s": 0.762,
+    "median_s": 13.382,
+    "model_load_s": 2.347,
+    "p90_s": 16.205,
+    "pages": 12,
+    "per_page": [
+      {
+        "generate_s": 9.061,
+        "generation_tokens": 245,
+        "item_id": "clean-s0-000021-p0",
+        "prepare_s": 0.62,
+        "prompt_tokens": 701,
+        "total_s": 9.685
+      },
+      {
+        "generate_s": 9.91,
+        "generation_tokens": 232,
+        "item_id": "clean-s0-000021-p1",
+        "prepare_s": 0.771,
+        "prompt_tokens": 1069,
+        "total_s": 10.681
+      },
+      {
+        "generate_s": 16.21,
+        "generation_tokens": 371,
+        "item_id": "clean-s1-000015-p0",
+        "prepare_s": 0.653,
+        "prompt_tokens": 796,
+        "total_s": 16.878
+      },
+      {
+        "generate_s": 14.297,
+        "generation_tokens": 232,
+        "item_id": "clean-s1-000015-p1",
+        "prepare_s": 0.944,
+        "prompt_tokens": 1073,
+        "total_s": 15.245
+      },
+      {
+        "generate_s": 15.545,
+        "generation_tokens": 380,
+        "item_id": "clean-s1-000017-p0",
+        "prepare_s": 0.653,
+        "prompt_tokens": 760,
+        "total_s": 16.205
+      },
+      {
+        "generate_s": 12.469,
+        "generation_tokens": 269,
+        "item_id": "clean-s1-000017-p1",
+        "prepare_s": 0.904,
+        "prompt_tokens": 1223,
+        "total_s": 13.38
+      },
+      {
+        "generate_s": 15.244,
+        "generation_tokens": 356,
+        "item_id": "clean-s1-000020-p0",
+        "prepare_s": 0.781,
+        "prompt_tokens": 1115,
+        "total_s": 16.039
+      },
+      {
+        "generate_s": 11.827,
+        "generation_tokens": 282,
+        "item_id": "clean-s1-000020-p1",
+        "prepare_s": 0.754,
+        "prompt_tokens": 915,
+        "total_s": 12.597
+      },
+      {
+        "generate_s": 11.143,
+        "generation_tokens": 295,
+        "item_id": "clean-s1-000033-p0",
+        "prepare_s": 0.631,
+        "prompt_tokens": 741,
+        "total_s": 11.789
+      },
+      {
+        "generate_s": 9.919,
+        "generation_tokens": 233,
+        "item_id": "clean-s1-000033-p1",
+        "prepare_s": 0.791,
+        "prompt_tokens": 1069,
+        "total_s": 10.711
+      },
+      {
+        "generate_s": 13.04,
+        "generation_tokens": 330,
+        "item_id": "clean-s1-000065-p0",
+        "prepare_s": 0.566,
+        "prompt_tokens": 734,
+        "total_s": 13.611
+      },
+      {
+        "generate_s": 12.512,
+        "generation_tokens": 268,
+        "item_id": "clean-s1-000065-p1",
+        "prepare_s": 0.866,
+        "prompt_tokens": 1221,
+        "total_s": 13.384
+      }
+    ],
+    "run": "ocr_llm-qwen3_4b_2507-plain-psm3-bin0-pre",
+    "settings": {
+      "binarize": false,
+      "model": "qwen3_4b_2507",
+      "pipeline": "ocr_llm",
+      "preprocess": true,
+      "prompt": "plain",
+      "psm": 3,
+      "text_source": "ocr"
+    }
+  },
+  "vlm": {
+    "conditions_after": {
+      "low_power_mode": "0",
+      "machine": "arm64",
+      "power_source": "Now drawing from 'AC Power'",
+      "system": "Darwin 27.2.0",
+      "thermal": "Note: No thermal warning level has been recorded\nNote: No performance warning level has been recorded\nNote: No CPU power status has been recorded",
+      "time": "2026-12-22T18:50:38+00:00"
+    },
+    "conditions_before": {
+      "low_power_mode": "0",
+      "machine": "arm64",
+      "power_source": "Now drawing from 'AC Power'",
+      "system": "Darwin 27.2.0",
+      "thermal": "Note: No thermal warning level has been recorded\nNote: No performance warning level has been recorded\nNote: No CPU power status has been recorded",
+      "time": "2026-12-22T18:36:07+00:00"
+    },
+    "cooldown_s": 600,
+    "median_generate_s": 20.209,
+    "median_prepare_s": 0.057,
+    "median_s": 20.267,
+    "model_load_s": 2.981,
+    "p90_s": 23.685,
+    "pages": 12,
+    "per_page": [
+      {
+        "generate_s": 19.542,
+        "generation_tokens": 476,
+        "item_id": "clean-s0-000021-p0",
+        "prepare_s": 0.057,
+        "prompt_tokens": 1163,
+        "total_s": 19.606
+      },
+      {
+        "generate_s": 15.923,
+        "generation_tokens": 373,
+        "item_id": "clean-s0-000021-p1",
+        "prepare_s": 0.055,
+        "prompt_tokens": 1163,
+        "total_s": 15.98
+      },
+      {
+        "generate_s": 25.343,
+        "generation_tokens": 649,
+        "item_id": "clean-s1-000015-p0",
+        "prepare_s": 0.057,
+        "prompt_tokens": 1163,
+        "total_s": 25.404
+      },
+      {
+        "generate_s": 17.325,
+        "generation_tokens": 409,
+        "item_id": "clean-s1-000015-p1",
+        "prepare_s": 0.052,
+        "prompt_tokens": 1163,
+        "total_s": 17.379
+      },
+      {
+        "generate_s": 23.018,
+        "generation_tokens": 600,
+        "item_id": "clean-s1-000017-p0",
+        "prepare_s": 0.057,
+        "prompt_tokens": 1163,
+        "total_s": 23.079
+      },
+      {
+        "generate_s": 19.664,
+        "generation_tokens": 483,
+        "item_id": "clean-s1-000017-p1",
+        "prepare_s": 0.057,
+        "prompt_tokens": 1163,
+        "total_s": 19.722
+      },
+      {
+        "generate_s": 23.624,
+        "generation_tokens": 615,
+        "item_id": "clean-s1-000020-p0",
+        "prepare_s": 0.058,
+        "prompt_tokens": 1163,
+        "total_s": 23.685
+      },
+      {
+        "generate_s": 19.475,
+        "generation_tokens": 456,
+        "item_id": "clean-s1-000020-p1",
+        "prepare_s": 0.059,
+        "prompt_tokens": 1163,
+        "total_s": 19.537
+      },
+      {
+        "generate_s": 22.787,
+        "generation_tokens": 541,
+        "item_id": "clean-s1-000033-p0",
+        "prepare_s": 0.056,
+        "prompt_tokens": 1163,
+        "total_s": 22.844
+      },
+      {
+        "generate_s": 16.711,
+        "generation_tokens": 397,
+        "item_id": "clean-s1-000033-p1",
+        "prepare_s": 0.04,
+        "prompt_tokens": 1163,
+        "total_s": 16.754
+      },
+      {
+        "generate_s": 21.482,
+        "generation_tokens": 548,
+        "item_id": "clean-s1-000065-p0",
+        "prepare_s": 0.057,
+        "prompt_tokens": 1163,
+        "total_s": 21.542
+      },
+      {
+        "generate_s": 20.753,
+        "generation_tokens": 524,
+        "item_id": "clean-s1-000065-p1",
+        "prepare_s": 0.058,
+        "prompt_tokens": 1163,
+        "total_s": 20.813
+      }
+    ],
+    "run": "vlm-qwen3_vl_4b-guarded-t800",
+    "settings": {
+      "image_tokens": 800,
+      "model": "qwen3_vl_4b",
+      "pipeline": "vlm",
+      "prompt": "guarded"
+    }
+  }
+}

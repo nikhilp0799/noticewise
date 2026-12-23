@@ -23,6 +23,7 @@ from noticewise.evals.campaign import (
     val_metrics_file,
 )
 from noticewise.evals.config import EvalConfig, load_eval_config
+from noticewise.evals.errors import crop
 from noticewise.evals.freeze import LEDGER_FILE, FreezeError, freeze, read_ledger
 from noticewise.evals.report import (
     REPORT_FILE,
@@ -39,6 +40,7 @@ from tests.conftest import REPO_ROOT
 from tests.fixtures.evals import EvalWorkspace, write_config
 
 runner = CliRunner()
+VAL_ONE = ("eval", "run", "--pipeline", "vlm", "--split", "val", "--limit", "1")
 
 
 @dataclass
@@ -135,7 +137,27 @@ def test_results_are_labelled_by_source_and_never_pooled(campaign: Campaign) -> 
     )
     by_source = main["by_source"]
     assert by_source["simulated"]["label"] == "simulated photo (synthetic)"
-    assert set(by_source) <= {"clean", "real_photo", "simulated"}
+    # The fixture's cropped test photo is value_only: its own group, never pooled with the
+    # full-label photos, and scored without boxes or corner error.
+    assert set(by_source) == {"clean", "real_photo", "real_photo_value_only", "simulated"}
+    assert by_source["real_photo"]["label"] == "real photo, full labels"
+    value_only = by_source["real_photo_value_only"]
+    assert value_only["label"] == "real photo, values only"
+    assert value_only["no_policy"]["iou_median"] is None
+    assert value_only["no_policy"]["box_hit_rate"] is None
+    assert value_only["items"]["corner_error_px_median"] is None
+    assert value_only["by_condition"].keys() == {"partial_crop"}
+    rows = [
+        json.loads(x)
+        for x in (folder / main["settings"]["pipeline"] / main["run"] / "predictions.jsonl")
+        .read_text()
+        .splitlines()
+    ]
+    photo_rows = [r for r in rows if r["item_id"].startswith("photo-")]
+    assert {r["source"] for r in photo_rows if r["condition"] == "partial_crop"} == {
+        "real_photo_value_only"
+    }
+    assert all(r["iou"] is None for r in rows if r["source"] == "real_photo_value_only")
     for block in by_source.values():
         assert {"no_policy", "policy", "intervals", "risk_coverage", "calibration"} <= set(block)
     assert flat_metrics(main)  # what MLflow receives
@@ -194,14 +216,42 @@ def test_report_is_generated_and_stable(campaign: Campaign) -> None:
         assert f"<!-- BEGIN GENERATED: {name} -->" in full
     assert "Stage `model`" in full
     assert "Wrong deadlines stated" in full
+    assert "<!-- BEGIN GENERATED: conditions -->" in full
+    assert "| real photo, values only | partial_crop | 1 |" in full
+    assert "real photo, values only (provisional: 1 images)" in full
+    assert any("values-only photo" in n for f in failures["vlm"] for n in f.notes) or not any(
+        f.row.source == "real_photo_value_only" for f in failures["vlm"]
+    )
     assert (cfg.paths.results / "step3_assets" / "risk_coverage_test.svg").is_file()
-    assert any(p.suffix == ".jpg" for p in (cfg.paths.results / "step3_assets").iterdir())
+    assets = cfg.paths.results / "step3_assets"
+    assert any(p.suffix == ".jpg" for p in assets.iterdir())
+    stale = assets / "vlm_99_q_000000000000.jpg"
+    stale.write_bytes(b"old crop")
+    update_report(path, render_blocks(cfg, build_failures(cfg, REPO_ROOT)))
+    assert not stale.exists()  # crops of an earlier report are removed
+    assert all(p.name in path.read_text() for p in assets.glob("*.jpg"))
     assert block_latency(cfg) == "Not measured yet.\n"
     svg = line_chart(
         {"a": [(0, 0), (1, 1)]}, x_label="x", y_label="y", x_range=(0, 1), diagonal=True
     )
     assert svg.startswith("<svg")
     assert "polyline" in svg
+
+
+def test_crops_draw_truth_green_and_prediction_red(tmp_path: Path) -> None:
+    from PIL import Image
+
+    page = tmp_path / "page.png"
+    Image.new("RGB", (300, 200), "white").save(page)
+    out = tmp_path / "crop.jpg"
+    crop(page, None, (100.0, 80.0, 160.0, 120.0), out)  # no truth box: prediction stays red
+    with Image.open(out) as img:
+        r, g, _ = img.convert("RGB").getpixel((41, 60))  # the box's left edge, 40 px of padding in
+    assert r > 150 > g
+    crop(page, (10.0, 10.0, 50.0, 30.0), None, out)
+    with Image.open(out) as img:
+        r, g, _ = img.convert("RGB").getpixel((11, 20))
+    assert g > 100 > r
 
 
 def test_val_selection_with_limit_cannot_be_frozen(eval_ws: EvalWorkspace, tmp_path: Path) -> None:
@@ -248,6 +298,29 @@ def test_cli_commands(campaign: Campaign, tmp_path: Path, monkeypatch: pytest.Mo
     result = runner.invoke(app, ["eval", "freeze", *cfg_arg])
     assert result.exit_code == 1
     assert "already frozen" in result.output
+    # A dry run reads only the cache: every planned run is cached, nothing is written.
+    ledger = (campaign.cfg.paths.results / LEDGER_FILE).read_text()
+    result = runner.invoke(
+        app, ["eval", "run", "--pipeline", "vlm", "--split", "test", "--dry-run", *cfg_arg]
+    )
+    assert result.exit_code == 0, result.output
+    assert "0 model calls; needs --rerun-reason" in result.output
+    assert (campaign.cfg.paths.results / LEDGER_FILE).read_text() == ledger
+    result = runner.invoke(
+        app, ["eval", "run", "--pipeline", "vlm", "--split", "val", "--dry-run", *cfg_arg]
+    )
+    assert result.exit_code == 1
+    assert "--cache-only on val" in result.output
+    result = runner.invoke(
+        app, ["eval", "run", "--pipeline", "vlm", "--split", "test", "--cache-only", *cfg_arg]
+    )
+    assert result.exit_code == 1
+    assert "check a test run with --dry-run" in result.output
+    result = runner.invoke(
+        app,
+        ["eval", "run", "--pipeline", "vlm", "--split", "val", "--cache-only", *cfg_arg],
+    )
+    assert result.exit_code == 0, result.output  # val ran in the fixture: all cached
     result = runner.invoke(
         app, ["eval", "latency", "--pipeline", "vlm", "--cooldown-s", "0", *cfg_arg]
     )
@@ -263,6 +336,12 @@ def test_cli_commands(campaign: Campaign, tmp_path: Path, monkeypatch: pytest.Mo
     result = runner.invoke(app, ["eval", "build-simulated", "--config", str(file)])
     assert result.exit_code == 0, result.output
     assert "simulated:" in result.output
+    result = runner.invoke(
+        app,
+        [*VAL_ONE, "--cache-only", "--config", str(file)],
+    )
+    assert result.exit_code == 1  # a fresh cache: the first image would load a model
+    assert "is not cached; no model is loaded" in result.output
     result = runner.invoke(
         app,
         [

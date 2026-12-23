@@ -23,11 +23,17 @@
 <circle cx="232.8" cy="61.7" r="2.5" fill="#d9822b"/>
 <circle cx="346.1" cy="44.0" r="2.5" fill="#d9822b"/>
 <circle cx="516.0" cy="61.7" r="2.5" fill="#d9822b"/>
-<text x="52" y="72" fill="#d9822b">real photo</text>
-<polyline points="138.4,116.4 232.8,72.4 346.1,62.2 516.0,58.4" fill="none" stroke="#2e9e5b" stroke-width="2"/>
-<circle cx="138.4" cy="116.4" r="2.5" fill="#2e9e5b"/>
-<circle cx="232.8" cy="72.4" r="2.5" fill="#2e9e5b"/>
-<circle cx="346.1" cy="62.2" r="2.5" fill="#2e9e5b"/>
-<circle cx="516.0" cy="58.4" r="2.5" fill="#2e9e5b"/>
-<text x="52" y="86" fill="#2e9e5b">simulated photo (synthetic)</text>
+<text x="52" y="72" fill="#d9822b">real photo, full labels</text>
+<polyline points="138.4,161.9 232.8,103.1 346.1,101.6 516.0,80.9" fill="none" stroke="#2e9e5b" stroke-width="2"/>
+<circle cx="138.4" cy="161.9" r="2.5" fill="#2e9e5b"/>
+<circle cx="232.8" cy="103.1" r="2.5" fill="#2e9e5b"/>
+<circle cx="346.1" cy="101.6" r="2.5" fill="#2e9e5b"/>
+<circle cx="516.0" cy="80.9" r="2.5" fill="#2e9e5b"/>
+<text x="52" y="86" fill="#2e9e5b">real photo, values only</text>
+<polyline points="138.4,116.4 232.8,72.4 346.1,62.2 516.0,58.4" fill="none" stroke="#c23b5b" stroke-width="2"/>
+<circle cx="138.4" cy="116.4" r="2.5" fill="#c23b5b"/>
+<circle cx="232.8" cy="72.4" r="2.5" fill="#c23b5b"/>
+<circle cx="346.1" cy="62.2" r="2.5" fill="#c23b5b"/>
+<circle cx="516.0" cy="58.4" r="2.5" fill="#c23b5b"/>
+<text x="52" y="100" fill="#c23b5b">simulated photo (synthetic)</text>
 </svg>

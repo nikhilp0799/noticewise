@@ -694,3 +694,34 @@ except where it says so.
   checks this against the ledger), and `noticewise eval report` filled the generated
   tables and 43 crops (1.2 MB). The prose, the latency runs and the README block are
   follow-up 24.
+
+## Values-only rerun (2026-12-22)
+
+- **Why:** the shoot's 32 held photos could not wait for a box review to be useful. The QR
+  code on each sheet names the notice and page, so every answer on a held photo is known
+  even when its boxes are off. Each real photo now has a label-quality tier
+  (`src/noticewise/data/dataset/tiers.py`): `full` (accepted; values and boxes scored),
+  `value_only` (held only for geometry, QR read, every field clear of the frame edge by
+  more than its measured box error; answers scored, boxes not), `rejected` (no QR) and
+  `held` (anything else; none so far). `configs/dataset.yaml` takes `photo_tiers: [full,
+  value_only]`.
+- **Scoring is unchanged.** The scorer files and the frozen config are hashed, so the tier
+  lives outside them: `run.py` gives a value-only row its own reporting source
+  (`real_photo_value_only`, "real photo, values only") with no box IoU and no corner error.
+  Tables never pool the tiers.
+- **Rebuild:** `dvc repro --single-item splits augment questions`, then `eval_simulated`
+  after checking that a rebuild gives the same 190 simulated images byte for byte. 1,245
+  items and 12,181 questions; the leakage check passes; no item moved. Tiers: 27 full, 32
+  value-only (9 test, 6 unseen layout, 17 train), 2 rejected.
+- **Cache check first:** `noticewise eval run --dry-run` (new) listed, for every planned
+  run, the images not cached: exactly the 15 new test photos in each run that reads real
+  photos, 117 model calls in all (A 27 + 18, B 54 + 18).
+- **Rerun:** one per pipeline and split, 17:40 to 18:22 UTC, with the reason "adding shoot
+  photos as value-only; settings unchanged" in the ledger. The model calls matched the dry
+  run exactly. The full-tier numbers are identical to the first campaign's.
+- **Afterwards:** the val stages were refreshed with `--cache-only` (new: a cache miss stops
+  the run instead of loading a model), and `dvc commit` recorded the four eval stages,
+  whose outputs changed outside `dvc repro`.
+- **Hand review of the 40 failures** found three bugs in the cause rules of `errors.py`
+  (deadline answers compared whole against plain dates, and two near-miss false alarms);
+  fixed and tested before the review. See the report's hand-review section.

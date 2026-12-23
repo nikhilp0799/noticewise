@@ -51,7 +51,7 @@ def dataset_config(
     printsets: list[Path] | None = None,
     curated: Path | None = None,
     audit: Path | None = None,
-    statuses: tuple[str, ...] = ("accepted", "needs_review"),
+    tiers: tuple[str, ...] = ("full", "value_only"),
     **overrides: Any,
 ) -> DatasetConfig:
     raw = yaml.safe_load((REPO_ROOT / "configs" / "dataset.yaml").read_text(encoding="utf-8"))
@@ -61,7 +61,7 @@ def dataset_config(
         "printsets": [str(p) for p in printsets or []],
         "curated_photos": None if curated is None else str(curated),
         "audit": None if audit is None else str(audit),
-        "photo_statuses": list(statuses),
+        "photo_tiers": list(tiers),
     }
     for key, value in overrides.items():
         raw[key] = {**raw[key], **value}

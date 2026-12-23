@@ -14,24 +14,12 @@ Last reviewed: 2026-12-22.
 
 ## Waiting for the shoot's photos to be reviewed
 
-The shoot's 59 photos were ingested on 2026-12-21, but the 2B audit accepted only the 27
-flat indoor ones. 32 wait in `needs_review` and 2 were rejected (no QR code read), so no
-folded, glared, dim, skewed or cropped photo has reached the dataset yet. Items 2 to 5
-and 23 wait on that review.
+The shoot's 59 photos were ingested on 2026-12-21. The 2B audit accepted only the 27 flat
+indoor ones; 32 were held in `needs_review` for box error and 2 were rejected (no QR code
+read). Since 2026-12-22 the 32 held photos are in the dataset as the `value_only` label tier
+(item 23, done): their answers are scored, their boxes are not. Items 2 to 5 still wait on
+the review of their boxes and on more photos.
 
-23. **Step 3 real-photo results with the shoot's photos.**
-    - *From:* the Step 3 test campaign (2026-12-22); see the plan's campaign notes. The
-      campaign ran with the 7 real test photos the splits already held (2 test, 5 unseen
-      layout, all `flat_indoor_warm`), because the shoot's photos were still in
-      `needs_review`. 15 of those belong to test notices (9 test, 6 unseen layout).
-    - *Why it waits:* their ground-truth boxes are off by up to 98 px (audit IoU median
-      as low as 0.17), so they need the review in `data/photos/curated/review.md` and
-      probably the gate calibration of item 2 first.
-    - *Unblocked by:* the reviewed photos accepted and the dataset rebuilt. Then rerun
-      the test splits for both pipelines with
-      `noticewise eval run --pipeline {ocr_llm,vlm} --split {test,unseen} --rerun-reason`
-      giving this reason. The test stages are frozen in `dvc.yaml`, so `dvc repro` will
-      not do it. The cache means only the new photos call a model.
 2. **Calibrate the fold-side photo gates (`thresholds_calibrated: false`).**
    - *From:* [plans/step2b_photo_capture.md](plans/step2b_photo_capture.md) (open question
      7) and the README 2B result.
@@ -55,6 +43,11 @@ and 23 wait on that review.
    - *Why it waits:* `cut_off` and `out_of_frame` occur only on augmented train items. The
      test splits have none until real `partial_crop` photos exist.
    - *Unblocked by:* `partial_crop` photos from the shoot, then a dataset rebuild.
+   - *Status 2026-12-22:* the shoot's one usable `partial_crop` photo (test, values-only)
+     has every field fully in frame, so the test splits still hold no real cut-off
+     question; the other was rejected (no QR code read). Values-only photos need every field
+     clear of the frame edge anyway (`tiers.py`), so real cut-off cases need accepted crop
+     photos.
 5. **Legibility labels.**
    - *From:* [plans/step2c_dataset.md](plans/step2c_dataset.md), "Honest gaps", and the data
      card.
@@ -64,11 +57,14 @@ and 23 wait on that review.
      legible, agreement check).
    - *Unblocked by:* the shoot's photos and a labelling protocol you approve. The 2B OCR
      error, already attached to real-photo fields, can pre-sort the candidates.
+   - *Status 2026-12-22:* the `dim` and `flash_glare` photos are now in the test splits as
+     values-only items (2 + 2 in-distribution), so the labels have photos to go on; only the
+     protocol is missing.
 
 ## Unblocked by the Step 3 test campaign (finished 2026-12-22)
 
-If item 23 is going ahead soon, do it before items 6 and 7: both change code that the
-rerun would hash, and item 6 rebuilds the dataset.
+Item 23 (the values-only rerun) is done, so items 6 and 7 no longer have to wait for it.
+Both change code that a later test rerun would hash, and item 6 rebuilds the dataset.
 
 6. **Move `notice_fields` (and `SECTIONS`) out of `data/photos/ingest.py`.**
    - *From:* [plans/step4_speech.md](plans/step4_speech.md), review decision 3 (accepted as
@@ -102,17 +98,30 @@ rerun would hash, and item 6 rebuilds the dataset.
      then `speech run --split val`, `speech freeze`, `speech run --split test` and
      `speech latency`.
 
-24. **Finish the Step 3 report.**
-    - *What it covers:* the dedicated latency runs (change C4: `noticewise eval latency
-      --pipeline ocr_llm` and `--pipeline vlm`, each a 10-minute cool-down, a warm-up page
-      and 12 timed val pages); the prose of
-      [results/step3_document_vision.md](results/step3_document_vision.md) (summary,
-      setup, surprises, limits); a hand review of the 40 suggested error causes; and the
-      README Step 3 status and results block.
-    - *From:* the Step 3 plan, sections 7 and 8 and change C4.
-    - *Why it waits:* the latency runs are model runs and wait for your go; the write-up
-      is the next task after the campaign, not part of it.
-    - *Unblocked by:* your go.
+## From the Step 3 results (2026-12-22)
+
+25. **Judge `cut_off` by the characters, not the box.**
+    - *From:* the hand review in
+      [results/step3_document_vision.md](results/step3_document_vision.md) (row A 17). A
+      date whose box touches the frame edge is labelled `cut_off`, although every character
+      is in frame; a correct reading of it scores as answering an unanswerable question
+      (dangerous).
+    - *Why it waits:* it changes question labels in the test splits, so the test results
+      would need a documented rerun (from the cache: no model calls, only rescoring), and
+      the rule needs a definition first (a visible-fraction threshold per character box, or
+      a margin inside the frame).
+    - *Unblocked by:* your choice of the rule. Then rebuild the questions, rerun the test
+      splits with a rerun reason, and report both versions.
+26. **Pipeline A's page detection on real photos.**
+    - *From:* the Step 3 results. A's page detector found the page on 72 % of simulated
+      photos but on none of the 7 accepted real photos and on 4 of the 15 values-only ones,
+      so Tesseract reads unflattened photos; on the two `tilted_30deg` photos A missed 9 of
+      10 questions.
+    - *Why it waits:* the detector may only be tuned on calibration or train photos, never
+      the test photos, and it is only worth it if pipeline A stays in the product (B reads
+      photos without it).
+    - *Unblocked by:* the decision on A's future after Step 6, and real calibration photos
+      of every condition (item 2's review provides them).
 
 ## Waiting for people
 
@@ -148,6 +157,14 @@ rerun would hash, and item 6 rebuilds the dataset.
     - *From:* [plans/step4_speech.md](plans/step4_speech.md), section 6. The session runs
       in-process with its event schema documented; the transport is not built.
     - *Unblocked by:* Step 13 (the app and the pilot).
+
+27. **Answer from the whole letter, and only from the page that prints the answer.**
+    - *From:* the Step 3 results. Most wrong deadlines (81 % of A's and 91 % of B's on
+      clean test pages) answer a question whose answer is printed on the letter's other
+      page, usually with the hearing deadline printed on page 2.
+    - *Unblocked by:* Step 6 (agents and tool calling): read every page of a letter, keep
+      which page each value came from, and answer "not on this page" per page before
+      combining.
 
 ## Open options (no work planned unless you choose them)
 
@@ -214,3 +231,18 @@ rerun would hash, and item 6 rebuilds the dataset.
    the config frozen on 2026-12-11. Results: [results/step3_document_vision.md](results/step3_document_vision.md)
    (generated tables), `docs/results/step3_metrics/`, and the ledger
    `docs/results/step3_test_runs.jsonl`. The shoot's photos were not in it; see item 23.
+23. **Step 3 real-photo results with the shoot's photos.** Done 2026-12-22, a different
+    way than planned: instead of waiting for a hand review of the 32 held photos, each real
+    photo now has a label-quality tier (`src/noticewise/data/dataset/tiers.py`). Photos held
+    only for geometry, with a QR code read, became `value_only`: scored on answers, boxes
+    left out, reported apart from the `full` tier. The dataset was rebuilt and each pipeline
+    and split rerun once from 17:40 to 18:22 UTC with the reason "adding shoot photos as
+    value-only; settings unchanged": 117 model calls, all for the 15 new test photos,
+    everything else from the cache. Results: the report's headline, the new "Real photos by
+    capture condition" block, and `docs/results/step3_test_runs.jsonl`.
+24. **Finish the Step 3 report.** Done 2026-12-22. The dedicated latency runs (change C4)
+    ran from 18:23 to 18:50 UTC, each after a 10-minute cool-down: A 13.4 s per page
+    median, B 20.3 s (`docs/results/step3_latency.json`). The prose, the hand review of
+    the 40 suggested error causes (three rule bugs fixed first, then 8 rows changed by
+    hand) and the README Step 3 block are written. Results:
+    [results/step3_document_vision.md](results/step3_document_vision.md) and the README.

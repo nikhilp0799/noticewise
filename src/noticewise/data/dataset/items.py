@@ -21,6 +21,7 @@ from PIL import Image
 from noticewise.data.dataset.config import DatasetConfig, SplitSettings
 from noticewise.data.dataset.schema import ImageRef, Item, ItemField
 from noticewise.data.dataset.splits import assign_item, assign_notice
+from noticewise.data.dataset.tiers import label_tier, max_errors
 from noticewise.data.generate import GROUND_TRUTH_FILE
 from noticewise.data.generate import MANIFEST_FILE as RUN_MANIFEST
 from noticewise.data.photos.audit import FIELDS_FILE as AUDIT_FIELDS_FILE
@@ -252,6 +253,7 @@ def _photo_fields(record: PhotoRecord, audit: dict[AuditKey, FieldAudit]) -> tup
 class PhotoItems:
     items: list[Item]
     excluded: list[dict[str, Any]]
+    tiers: dict[str, str]  # photo id -> tier, every ingested photo
 
 
 def photo_items(
@@ -270,25 +272,34 @@ def photo_items(
     """
     curated = cfg.sources.curated_photos
     if curated is None:
-        return PhotoItems([], [])
+        return PhotoItems([], [], {})
     audit = load_audit(cfg.sources.audit)
+    worst_error = max_errors((pid, fa.error_px) for (pid, *_), fa in audit.items())
     calibration = photos_cfg.calibration.photo_ids
-    statuses = set(cfg.sources.photo_statuses)
+    wanted = set(cfg.sources.photo_tiers)
     items: list[Item] = []
     excluded: list[dict[str, Any]] = []
+    tiers: dict[str, str] = {}
     photos_dir.mkdir(parents=True, exist_ok=True)
     for r in load_photo_records(curated):
+        decision = label_tier(r, worst_error.get(r.photo_id))
+        tiers[r.photo_id] = decision.tier
 
-        def skip(reason: str, r: PhotoRecord = r) -> None:
+        def skip(reason: str, r: PhotoRecord = r, tier: str = decision.tier) -> None:
             excluded.append(
-                {"photo_id": r.photo_id, "source_file": r.source_file, "reason": reason}
+                {
+                    "photo_id": r.photo_id,
+                    "source_file": r.source_file,
+                    "tier": tier,
+                    "reason": reason,
+                }
             )
 
-        if r.status not in statuses or r.status == "rejected":
-            skip(f"status {r.status}")
+        if decision.tier not in wanted:
+            skip(f"tier {decision.tier}: {decision.why}")
             continue
         if r.notice_id is None or r.page is None or r.image is None:
-            skip("no identity")  # pragma: no cover - accepted records always have one
+            skip("no identity")  # pragma: no cover - full and value_only photos have one
             continue
         if r.notice_id not in notices:
             skip(f"notice {r.notice_id} is not in the dataset sources")
@@ -328,8 +339,10 @@ def photo_items(
                 box_tolerance="real_paper",
                 photo_id=r.photo_id,
                 ingest_split=r.split,
-                status=r.status,
+                # full photos are accepted, value_only ones in needs_review (tiers.py)
+                status="accepted" if decision.tier == "full" else "needs_review",
+                label_tier="full" if decision.tier == "full" else "value_only",
                 fields=_photo_fields(r, audit),
             )
         )
-    return PhotoItems(items, excluded)
+    return PhotoItems(items, excluded, tiers)

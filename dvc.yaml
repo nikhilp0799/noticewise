@@ -88,6 +88,7 @@ stages:
       - src/noticewise/data/dataset/items.py
       - src/noticewise/data/dataset/schema.py
       - src/noticewise/data/dataset/splits.py
+      - src/noticewise/data/dataset/tiers.py
       - src/noticewise/data/photos/mask.py
     params:
       - configs/dataset.yaml:

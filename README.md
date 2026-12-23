@@ -8,17 +8,18 @@ Built to mirror the full working stack of an AI engineer: *data → vision → s
 
 ---
 
-## Current build status (updated 2026-12-06)
+## Current build status (updated 2026-12-22)
 
 **This README doubles as the build plan.** It explains *why* each step matters and what "done" looks like. Each step section is tagged with its real status, and every result reported here will be a measured number from a real run — including the ones that come out badly.
 
 | Status | Steps |
 |---|---|
-| **Done** | 0 (environment) |
-| **In progress** | 1 (user research), 2 (dataset: 2A generator, 2B photo pipeline and 2C splits, augmentation, questions and DVC built; 28-photo real-paper pilot done, full shoot next; audio not started) |
-| **Not started** | 3–15 |
+| **Done** | 0 (environment), 3 (document vision) |
+| **In progress** | 1 (user research), 2 (dataset: 2A generator, 2B photo pipeline and 2C splits, augmentation, questions and DVC built; shoot of 59 photos ingested, 27 accepted and 32 used for values only; audio not started), 4 (speech: built, model runs wait for a go) |
+| **Not started** | 5–15 |
 
-**Findings so far:** none yet. This section will hold real results only, the same standard as [eqd-risk-engine](https://github.com/nikhilp0799/eqd-risk-engine): honest numbers, wrong first guesses kept on the record next to their corrections.
+**Findings so far** (real results only, the same standard as [eqd-risk-engine](https://github.com/nikhilp0799/eqd-risk-engine): honest numbers, wrong first guesses kept on the record next to their corrections):
+- **Step 3:** two small local document readers both miss the 2 % target for wrong deadlines stated: 13.1 % (OCR + text model) and 11.2 % (vision-language model) on clean test pages. Most of those errors are a correct date taken from the wrong place, usually another page's question answered from this page, not a misread. Details in the Step 3 section.
 
 ---
 
@@ -338,7 +339,34 @@ There is no public dataset of real people's benefit letters, and there should no
 
 ## Step 3 — Document vision
 
-**Status: not started.**
+**Status: done (2026-12-22).** Plan: [docs/plans/step3_document_vision.md](docs/plans/step3_document_vision.md). Results: [docs/results/step3_document_vision.md](docs/results/step3_document_vision.md). Settings were chosen on val and frozen before any test run; every test run is in the ledger.
+
+**Result (2026-12-22, measured on test; real-photo rows provisional):**
+- **Two pipelines, both local on a 16 GB fanless MacBook Air (MLX 4-bit):**
+  - A: OpenCV page flattening, Tesseract OCR, then Qwen3-4B-Instruct-2507 fills the schema from the OCR lines.
+  - B: Qwen3-VL-4B-Instruct reads the image directly at 800 image tokens.
+  - Every field is `{value, box, confidence, readable}`. An answer below a confidence threshold, frozen on val, becomes "insufficient evidence".
+- **Neither is safe with deadlines yet.** The target was at most 2 % wrong deadlines stated.
+  - Clean in-distribution pages: A 13.1 % [9.8, 16.1], B 11.2 % [7.7, 13.8]. With abstention: 9.2 % and 7.3 %, abstaining on about half of all questions.
+  - Deadline accuracy: A 89.2 %, B 98.2 %. Overall accuracy: A 95.3 %, B 93.8 %.
+  - Unseen layout E: A 26.9 %, B 34.6 % wrong deadlines stated.
+  - Simulated photos (synthetic): A 10.7 %, B 15.0 %.
+- **Most wrong deadlines are the right date from the wrong place.** Each page is evaluated alone. Asked for the response deadline on page 2, both models often give the hearing deadline printed there.
+  - These cross-page answers are 81 % of A's and 91 % of B's wrong deadlines on clean test pages.
+  - Without those questions, the rate is 4.5 % (A) and 1.8 % (B).
+  - Whole-letter reading goes to Step 6.
+- **Where each pipeline breaks:**
+  - B calls layout E's received-by deadline postmarked-by on 11 of 26 notices, although the page says "We go by the date the items reach us".
+  - A's OCR merges layout E's two columns and garbles the date in the right-hand box. The oracle-text reference (perfect text) cuts A's wrong deadlines from 13.1 % to 4.9 % in-distribution.
+- **Resolution:** B's clean accuracy rises from 83.2 % (400 image tokens) to 93.8 % (800), 96.2 % (1,280) and 97.5 % (2,000). Wrong deadlines stay at about 11 % from 800 up: more pixels fix reading, not field choice.
+- **Real photos, in two label tiers, never pooled:**
+  - *Full labels* (accepted, flat): 2 in-distribution and 5 unseen-layout test photos. Values and boxes are scored.
+  - *Values only* (held for box error from curl, folds or tilt): 9 and 6 test photos. Answers are scored; boxes are not. The QR code names the notice, so every answer is known.
+  - On the values-only test photos, A states 1 wrong deadline of 18 and B 5 of 18 (1 with abstention).
+  - By condition, on one to three photos each: A fails on photos it cannot flatten. Its page detector found none of the 7 accepted real pages, and on the two 30° tilted photos it missed 9 of 10 questions; B got half. B is weaker in dim light (32 % against A's 91 %). Folded and crumpled sheets stayed readable for both.
+- **Cost:** A uses about 1,000 input tokens per page and 3.1 GB peak memory; B uses 768 image tokens and 4.0 GB. Latency from a cool start, 12 val pages each: A 13.4 s per page median (16.2 s p90), of which 0.8 s is preprocessing and OCR; B 20.3 s (23.7 s p90). Most of the time is text generation (about 280 tokens for A, 500 for B).
+- **Calibration:** expected calibration error 0.062 to 0.085 on clean and simulated pages, except B on simulated photos (0.127).
+- **Error analysis:** the 20 worst failures per pipeline have crops and hand-reviewed causes. The review found and fixed three bugs in the cause rules first.
 
 **How it works (learn this cold):** a vision-language model cuts the image into patches, encodes them with a vision encoder, and feeds them to the language model as tokens. Higher resolution reads small print better and costs more tokens. Classical preprocessing (perspective correction, deskew, contrast) is cheap and often decides accuracy.
 
@@ -356,7 +384,7 @@ There is no public dataset of real people's benefit letters, and there should no
 
 ## Step 4 — Speech in and out
 
-**Status: in progress.** Plan accepted with changes (2026-12-13), review decisions built (2026-12-14, 2026-12-15): [docs/plans/step4_speech.md](docs/plans/step4_speech.md). Code, tests and CI fakes are built; model runs wait for the Step 3 test campaign. Deferred items across all steps: [docs/followups.md](docs/followups.md). Results will be in `docs/results/step4_speech.md`.
+**Status: in progress.** Plan accepted with changes (2026-12-13), review decisions built (2026-12-14, 2026-12-15): [docs/plans/step4_speech.md](docs/plans/step4_speech.md). Code, tests and CI fakes are built; model runs wait for your go now that the Step 3 test campaign is done (follow-up 9). Deferred items across all steps: [docs/followups.md](docs/followups.md). Results will be in `docs/results/step4_speech.md`.
 
 **How it works:** speech recognition models like Whisper convert audio to a log-mel spectrogram and decode text from it. Voice activity detection decides when the user has stopped speaking. A voice turn has a latency budget — listen, think, speak — and users notice anything much over a second or two before the reply starts.
 

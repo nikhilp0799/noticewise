@@ -9,6 +9,11 @@ output):
 - ``extractions.jsonl``: the parsed extraction of every image;
 - ``metrics.json``: summaries per source, type, condition and layout, intervals, curves.
 
+Real photos are reported per label-quality tier (data/dataset/tiers.py), never pooled: a
+``value_only`` photo's rows and image row carry the reporting source
+``real_photo_value_only`` and no box IoU or corner error, because its mapped geometry is
+not trusted. The scoring code itself (``metrics.py``, hashed at freezing) is unchanged.
+
 Model calls go through a ``JsonCache``; a run whose outputs are all cached never loads the
 model. ``ModelPool`` keeps at most one model in memory (decision: one model at a time).
 """
@@ -18,7 +23,7 @@ from __future__ import annotations
 import gc
 import json
 from collections.abc import Callable, Iterable, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any, Final, Literal
 
@@ -67,7 +72,18 @@ INTERVAL_METRICS: Final = (
 )
 Source = Literal["clean", "real_photo", "simulated"]
 ALL_SOURCES: Final[tuple[Source, ...]] = ("clean", "real_photo", "simulated")
+VALUE_ONLY_SOURCE: Final = "real_photo_value_only"
+REPORT_SOURCE_LABELS: Final = {
+    **SOURCE_LABELS,
+    "real_photo": "real photo, full labels",
+    VALUE_ONLY_SOURCE: "real photo, values only",
+}
 Progress = Callable[[str], None]
+
+
+def report_source(source: str, label_tier: str | None) -> str:
+    """The group a row is reported in: value-only real photos are their own group."""
+    return VALUE_ONLY_SOURCE if label_tier == "value_only" else source
 
 
 class EvalError(Exception):
@@ -282,11 +298,13 @@ def _item_row(
         truth = true_page_corners(item, notice, sheet)
         if truth is not None:
             err = corner_error(np.array(extraction.page_quad), truth)
+    if item.label_tier == "value_only":
+        err = None  # the true corners come from the unaligned mapping
     return ItemRow(
         item_id=item.item_id,
         notice_id=item.notice_id,
         split=item.split,
-        source=item.source,
+        source=report_source(item.source, item.label_tier),
         condition=item.condition,
         layout=item.layout,
         schema_valid=extraction.schema_valid,
@@ -299,6 +317,26 @@ def _item_row(
         corner_error_px=err,
         unsupported_by_text=len(extraction.unsupported_by_text),
     )
+
+
+def planned_images(spec: RunSpec, eval_set: EvalSet) -> list[Item]:
+    """The images a run reads: every item, or only real photos for the original variant."""
+    if spec.image_variant == "original":
+        return [i for i in eval_set.items if i.source == "real_photo"]
+    return list(eval_set.items)
+
+
+def missing_from_cache(
+    spec: RunSpec, eval_set: EvalSet, extractor: Extractor, cache: JsonCache
+) -> list[str]:
+    """Item ids whose model output is not cached, so a run would call the model for them.
+    Prepares every image (OCR and resizing are cached too) but never loads a model."""
+    missing = []
+    for item in planned_images(spec, eval_set.subset(spec.sources)):
+        prepared = extractor.prepare(item, image_of(item, spec.image_variant))
+        if cache.get(cache.key(prepared.key_parts)) is None:
+            missing.append(item.item_id)
+    return missing
 
 
 def extract_all(
@@ -335,7 +373,10 @@ def score_all(eval_set: EvalSet, extractions: dict[str, Extraction]) -> list[Row
     rows = []
     for item_id in sorted(extractions):
         for q in sorted(eval_set.questions.get(item_id, []), key=lambda q: q.question_id):
-            rows.append(score_one(q, extractions[item_id]))
+            row = score_one(q, extractions[item_id])
+            if q.label_tier == "value_only":  # answers only: the boxes are not aligned
+                row = replace(row, source=VALUE_ONLY_SOURCE, iou=None)
+            rows.append(row)
     return rows
 
 
@@ -353,7 +394,7 @@ def run_metrics(
         policy = apply_policy(source_rows, tau)
         source_items = [i for i in items if i.source == source]
         out["by_source"][source] = {
-            "label": SOURCE_LABELS.get(source, source),
+            "label": REPORT_SOURCE_LABELS.get(source, source),
             "no_policy": summarize(source_rows, confident),
             "policy": summarize(policy, confident),
             "intervals": {

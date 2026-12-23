@@ -97,15 +97,28 @@ def test_overlap_flags_and_legacy_rules(built: Built) -> None:
         assert all(by_split[s] is None for s in by_split if s not in evaluated)
 
 
-def test_only_accepted_photos_by_default(
+def test_photo_tiers(
     printset: PrintsetResult, ds_ingest: IngestResult, built: Built, tmp_path: Path
 ) -> None:
+    # The fixture's cropped photo is in needs_review only because fields are cut off by the
+    # frame (a geometry reason, boxes accurate): value_only.
+    split = json.loads((built.out / SPLITS_DIR / SPLIT_MANIFEST).read_text(encoding="utf-8"))
+    assert split["photo_tiers"] == {"full": 5, "value_only": 1}
+    assert split["real_photos_by_split_tier"]["test"] == {"full": 2, "value_only": 1}
+    items, _ = read_splits(built.out, REPO_ROOT)
+    crop = next(i for i in items if i.condition == "partial_crop")
+    assert (crop.status, crop.label_tier) == ("needs_review", "value_only")
+    assert {q.label_tier for q in read_questions(built.out) if q.item_id == crop.item_id} == {
+        "value_only"
+    }
+    assert {q.label_tier for q in read_questions(built.out) if q.source == "clean"} == {None}
     cfg = dataset_config(
-        tmp_path / "ds", printsets=[printset.out], curated=ds_ingest.out, statuses=("accepted",)
+        tmp_path / "ds", printsets=[printset.out], curated=ds_ingest.out, tiers=("full",)
     )
     result = build_dataset(cfg, built.photos_cfg, root=REPO_ROOT, steps=["splits"])
     excluded = result.manifests["splits"]["excluded_photos"]
-    assert [e["reason"] for e in excluded] == ["status needs_review"]
+    assert [e["tier"] for e in excluded] == ["value_only"]
+    assert excluded[0]["reason"].startswith("tier value_only: geometry only: only ")
 
 
 def test_build_refuses_foreign_folders_and_missing_steps(built: Built, tmp_path: Path) -> None:
