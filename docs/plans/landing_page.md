@@ -554,3 +554,26 @@ scrolled people far down, and many never got there.
   1440 x 900 and 390 x 844, into `web/landing/screenshots/hero-survey/` (gitignored).
 - **Deploying:** run `npm run db:migrate` against Neon before the new page goes live (see
   the README). The page already deployed keeps working with the new column.
+
+## Incident 2026-12-24: the survey and the results page failed after the deploy
+
+- **What broke:** the hero-survey deploy expects the `placement` column from
+  `002_survey_placement.sql`, and production's database did not have it yet.
+  - Every survey send got "Something went wrong on our side" (HTTP 500). Nothing was
+    stored, not even the early-access email, which is saved after the answers.
+  - `/admin/results` showed "This page couldn't load".
+  - "Talk to us" kept working: it never touches that table.
+- **Why:** the migration was a manual step, documented in the README but not enforced, so
+  the deploy went live before it.
+  - The Vercel log was not available here. The cause is shown by reproducing that
+    database state in a test (`tests/unit/migrations.test.ts`).
+- **Fix:** apply the migration (`npm run db:migrate` against Neon). It only adds a
+  nullable column, so the live deploy starts working at once, with no redeploy.
+- **Prevention:** `npm run build` now runs `npm run db:check` first. It reads
+  `schema_migrations` and stops a build whose database lacks a migration in
+  `db/migrations/`, so a deploy can't go live expecting columns that don't exist.
+  - It also stops a production build without `DATABASE_URL`, or one that can't reach the
+    database.
+  - It never changes the database: applying migrations stays a deliberate step.
+- **Lost:** survey answers sent between the deploy and the migration were not stored and
+  cannot be recovered. The runtime logs hold only the error message, never a request body.

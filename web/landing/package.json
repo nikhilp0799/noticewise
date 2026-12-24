@@ -9,7 +9,7 @@
   },
   "scripts": {
     "dev": "next dev",
-    "build": "next build",
+    "build": "npm run db:check && next build",
     "start": "next start",
     "lint": "eslint --max-warnings=0 .",
     "format": "prettier --write .",
@@ -20,6 +20,7 @@
     "licences": "tsx scripts/check-licences.ts",
     "check": "npm run lint && npm run format:check && npm run typecheck && npm run licences && npm run test && npm run build && npm run test:e2e",
     "db:migrate": "tsx scripts/migrate.ts",
+    "db:check": "tsx scripts/check-migrations.ts",
     "screenshots": "tsx scripts/screenshots.ts",
     "lighthouse": "node scripts/lighthouse.mjs"
   },
