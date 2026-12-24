@@ -80,11 +80,16 @@ npm run lighthouse                 # terminal 2: scores table, reports in lighth
 
    Running it again is safe: it prints `already up to date`.
 
-3. **Before deploying a change that adds a migration, run step 2 again.** Migrations only
-   add: `002_survey_placement.sql` (2026-12-24) adds a nullable `placement` column to
-   `survey_responses` and changes nothing that is already stored. The page already
-   deployed keeps working with the new column, but the new page's survey cannot save until
-   the column exists.
+3. **When a change adds a migration, run step 2 again before deploying it.** Migrations
+   only add (`002_survey_placement.sql`, 2026-12-24, adds a nullable `placement` column to
+   `survey_responses`), so the deploy already live keeps working once they are applied.
+   - **The build enforces this.** `npm run build` starts with `npm run db:check`, which
+     only reads the database. A production build whose database lacks a migration stops
+     with the command to run, so it never goes live; the previous deploy keeps serving. A
+     production build without `DATABASE_URL`, or one that can't reach the database, also
+     stops. Previews, CI and local builds have no database and skip the check.
+   - To see what a database is missing without building:
+     `DATABASE_URL='postgresql://…' npm run db:check`.
 
 The tables are `survey_responses`, `early_access`, `contact_messages` and `visits`, plus
 `schema_migrations`. Nothing links them to each other. None of them has a column for an
