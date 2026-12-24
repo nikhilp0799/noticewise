@@ -1,10 +1,10 @@
 // @vitest-environment jsdom
-import { act, render, screen, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { LetterXray } from "@/components/LetterXray";
-import { Poll } from "@/components/Poll";
+import { ADVANCE_MS, HeroSurvey, stepsFor } from "@/components/HeroSurvey";
 import { Survey, toggleHappened } from "@/components/Survey";
 import { SurveyBridge, useBridge } from "@/components/SurveyBridge";
 import { TalkToUs } from "@/components/TalkToUs";
@@ -38,29 +38,32 @@ afterEach(() => {
 function renderSurvey(palette: "harbor_sage" | "slate_teal" = "harbor_sage") {
   return render(
     <SurveyBridge palette={palette}>
-      <Poll />
+      <HeroSurvey />
       <Survey />
     </SurveyBridge>,
   );
 }
 
-const q = (name: string) => screen.getByRole("checkbox", { name: new RegExp(name) });
+/** The bottom section's form, and the hero card. */
+const bottom = () => within(document.getElementById("survey-form") as HTMLElement);
+const hero = () => within(document.getElementById("hero-survey") as HTMLElement);
+const q = (name: string) => bottom().getByRole("checkbox", { name: new RegExp(name) });
 
 describe("survey branching", () => {
   it("shows Q5 only once Q1 has an answer, and clears it when Q1 empties", async () => {
     const user = userEvent.setup();
     renderSurvey();
-    expect(screen.queryByLabelText(/The worst one/)).toBeNull();
-    expect(screen.getByLabelText(/^5\. Email for early access/)).toBeTruthy();
+    expect(bottom().queryByLabelText(/The worst one/)).toBeNull();
+    expect(bottom().getByLabelText(/^5\. Email for early access/)).toBeTruthy();
 
     await user.click(q("Tax forms"));
-    const worst = screen.getByLabelText(/The worst one/);
-    expect(screen.getByLabelText(/^6\. Email for early access/)).toBeTruthy();
+    const worst = bottom().getByLabelText(/The worst one/);
+    expect(bottom().getByLabelText(/^6\. Email for early access/)).toBeTruthy();
     await user.type(worst, "IRS notice");
     await user.click(q("Tax forms"));
-    expect(screen.queryByLabelText(/The worst one/)).toBeNull();
+    expect(bottom().queryByLabelText(/The worst one/)).toBeNull();
     await user.click(q("Tax forms"));
-    expect((screen.getByLabelText(/The worst one/) as HTMLTextAreaElement).value).toBe("");
+    expect((bottom().getByLabelText(/The worst one/) as HTMLTextAreaElement).value).toBe("");
   });
 
   it("makes 'Nothing went wrong' exclusive", async () => {
@@ -75,28 +78,16 @@ describe("survey branching", () => {
     expect((q("Nothing went wrong") as HTMLInputElement).checked).toBe(true);
   });
 
-  it("opens with the hero poll's answer ticked and focused", async () => {
-    const user = userEvent.setup();
-    renderSurvey();
-    const poll = screen.getByRole("list", { name: /stressed you this year/ });
-    await user.click(within(poll).getByRole("button", { name: "Medical bills" }));
-    const box = q("Medical bills") as HTMLInputElement;
-    expect(box.checked).toBe(true);
-    expect(document.activeElement).toBe(box);
-    await user.click(within(poll).getByRole("button", { name: "Medical bills" }));
-    expect(box.checked).toBe(true); // a second tap does not untick it
-  });
-
   it("points at the first missing answer instead of sending", async () => {
     const user = userEvent.setup();
     renderSurvey();
-    await user.click(screen.getByRole("button", { name: "Send my answers" }));
+    await user.click(bottom().getByRole("button", { name: "Send my answers" }));
     expect(sent).toEqual([]);
-    expect(screen.getByRole("alert").textContent).toMatch(/check the highlighted/);
-    expect(screen.getByText("Please choose yes, maybe or no.")).toBeTruthy();
-    expect(screen.getByText("Please choose what feels fair.")).toBeTruthy();
-    expect(document.activeElement).toBe(screen.getByRole("radio", { name: "Yes" }));
-    expect(screen.getByRole("radio", { name: "Yes" }).getAttribute("aria-invalid")).toBe("true");
+    expect(bottom().getByRole("alert").textContent).toMatch(/check the highlighted/);
+    expect(bottom().getByText("Please choose yes, maybe or no.")).toBeTruthy();
+    expect(bottom().getByText("Please choose what feels fair.")).toBeTruthy();
+    expect(document.activeElement).toBe(bottom().getByRole("radio", { name: "Yes" }));
+    expect(bottom().getByRole("radio", { name: "Yes" }).getAttribute("aria-invalid")).toBe("true");
   });
 
   it("sends the answers with the palette, the override flag and the tab's UTM tags", async () => {
@@ -108,10 +99,10 @@ describe("survey branching", () => {
     const user = userEvent.setup();
     renderSurvey("slate_teal");
     await user.click(q("Benefit notices"));
-    await user.click(screen.getByRole("radio", { name: "Maybe" }));
-    await user.click(screen.getByRole("radio", { name: "Pay per use" }));
-    await user.type(screen.getByLabelText(/Email for early access/), "me@example.org");
-    await user.click(screen.getByRole("button", { name: "Send my answers" }));
+    await user.click(bottom().getByRole("radio", { name: "Maybe" }));
+    await user.click(bottom().getByRole("radio", { name: "Pay per use" }));
+    await user.type(bottom().getByLabelText(/Email for early access/), "me@example.org");
+    await user.click(bottom().getByRole("button", { name: "Send my answers" }));
 
     expect(sent).toHaveLength(1);
     expect(sent[0]?.url).toBe("/api/survey");
@@ -125,20 +116,24 @@ describe("survey branching", () => {
       themeOverride: true,
       utm: { source: "reddit", medium: null, campaign: "r_benefits" },
       website: "",
+      placement: "bottom",
     });
     expect(typeof sent[0]?.body.elapsedMs).toBe("number");
     const thanks = await screen.findByRole("status");
     expect(thanks.textContent).toMatch(/Thank you!.*email you when early access opens/);
     expect(document.activeElement).toBe(thanks);
+    // The hero card no longer asks: it says the survey is already answered.
+    expect(hero().getByText("Thanks, you've already answered.")).toBeTruthy();
+    expect(hero().queryByRole("button", { name: "Next" })).toBeNull();
   });
 
   it("shows the server's answer when it refuses", async () => {
     reply = { ok: false, message: "That was quick!", fields: { q4: "Pick one" } };
     const user = userEvent.setup();
     renderSurvey();
-    await user.click(screen.getByRole("radio", { name: "No" }));
-    await user.click(screen.getByRole("radio", { name: "Only if it's free" }));
-    await user.click(screen.getByRole("button", { name: "Send my answers" }));
+    await user.click(bottom().getByRole("radio", { name: "No" }));
+    await user.click(bottom().getByRole("radio", { name: "Only if it's free" }));
+    await user.click(bottom().getByRole("button", { name: "Send my answers" }));
     expect((await screen.findByRole("alert")).textContent).toBe("That was quick!");
     expect(screen.getByText("Pick one")).toBeTruthy();
   });
@@ -147,9 +142,9 @@ describe("survey branching", () => {
     reply = new Error("offline");
     const user = userEvent.setup();
     renderSurvey();
-    await user.click(screen.getByRole("radio", { name: "No" }));
-    await user.click(screen.getByRole("radio", { name: "Only if it's free" }));
-    await user.click(screen.getByRole("button", { name: "Send my answers" }));
+    await user.click(bottom().getByRole("radio", { name: "No" }));
+    await user.click(bottom().getByRole("radio", { name: "Only if it's free" }));
+    await user.click(bottom().getByRole("button", { name: "Send my answers" }));
     expect((await screen.findByRole("alert")).textContent).toMatch(/couldn't reach the server/);
   });
 
@@ -160,6 +155,184 @@ describe("survey branching", () => {
     };
     vi.spyOn(console, "error").mockImplementation(() => undefined);
     expect(() => render(<Lonely />)).toThrow(/inside <SurveyBridge>/);
+  });
+});
+
+describe("hero survey card", () => {
+  const next = () => hero().getByRole("button", { name: "Next" });
+  const progress = (text: string) => expect(hero().getByText(text, { exact: true })).toBeTruthy();
+  const focusedId = () => (document.activeElement as HTMLElement | null)?.id;
+  const heroBox = (name: string) => hero().getByRole("checkbox", { name: new RegExp(name) });
+  const heroRadio = (name: string) => hero().getByRole("radio", { name });
+
+  it("shows the worst-one step only once a document is ticked", () => {
+    expect(stepsFor(0)).toEqual(["docs", "happened", "use", "pay", "email"]);
+    expect(stepsFor(2)).toEqual(["docs", "happened", "use", "pay", "worst", "email"]);
+  });
+
+  it("ticks a document in place, shared with the bottom section, and scrolls nowhere", async () => {
+    const scroll = vi.spyOn(Element.prototype, "scrollIntoView");
+    const user = userEvent.setup();
+    renderSurvey();
+    progress("1 of 5");
+    await user.click(heroBox("Tax forms"));
+    expect((heroBox("Tax forms") as HTMLInputElement).checked).toBe(true);
+    expect((q("Tax forms") as HTMLInputElement).checked).toBe(true); // one shared state
+    progress("1 of 6");
+    expect(scroll).not.toHaveBeenCalled();
+    // The reverse: a tick in the bottom section shows in the card.
+    await user.click(q("Legal papers"));
+    expect((heroBox("Legal papers") as HTMLInputElement).checked).toBe(true);
+  });
+
+  it("moves one step at a time: focus goes to the question and the step is announced", async () => {
+    const user = userEvent.setup();
+    renderSurvey();
+    expect(hero().queryByRole("button", { name: "Back" })).toBeNull();
+    await user.click(next());
+    expect(focusedId()).toBe("hero-happened-question");
+    expect(hero().getByText("Question 2 of 5")).toBeTruthy();
+    progress("2 of 5");
+    // Steps not shown are out of reach.
+    expect(hero().queryByRole("checkbox", { name: /Tax forms/ })).toBeNull();
+    const docs = document.getElementById("hero-docs-question")?.closest("fieldset");
+    expect(docs?.hasAttribute("inert")).toBe(true);
+    await user.click(hero().getByRole("button", { name: "Back" }));
+    expect(focusedId()).toBe("hero-docs-question");
+    expect(hero().getByText("Question 1 of 5")).toBeTruthy();
+  });
+
+  it("moves on after one tap on a one-choice question, but not on arrow keys", async () => {
+    const user = userEvent.setup();
+    renderSurvey();
+    await user.click(next());
+    await user.click(next());
+    expect(focusedId()).toBe("hero-use-question");
+    await user.click(heroRadio("Maybe"));
+    await waitFor(() => expect(focusedId()).toBe("hero-pay-question"));
+    expect((bottom().getByRole("radio", { name: "Maybe" }) as HTMLInputElement).checked).toBe(true);
+
+    // Back, then choose by keyboard: arrows move between the choices and stay on the step.
+    await user.click(hero().getByRole("button", { name: "Back" }));
+    heroRadio("Maybe").focus();
+    await user.keyboard("{ArrowRight}");
+    await new Promise((r) => setTimeout(r, ADVANCE_MS + 100));
+    expect(
+      document.getElementById("hero-use-question")?.closest("fieldset")?.hasAttribute("inert"),
+    ).toBe(false);
+    // Next (or Enter) moves on; tapping the answer already chosen does too.
+    await user.click(next());
+    expect(focusedId()).toBe("hero-pay-question");
+    await user.click(hero().getByRole("button", { name: "Back" }));
+    await user.click(hero().getByRole("radio", { checked: true }));
+    await waitFor(() => expect(focusedId()).toBe("hero-pay-question"));
+  });
+
+  it("says what a required step needs instead of moving on", async () => {
+    const user = userEvent.setup();
+    renderSurvey();
+    await user.click(next());
+    await user.click(next());
+    await user.click(next());
+    expect(hero().getByText("Please choose yes, maybe or no.")).toBeTruthy();
+    expect(document.activeElement).toBe(heroRadio("Yes"));
+    expect(heroRadio("Yes").getAttribute("aria-invalid")).toBe("true");
+    expect(focusedId()).not.toBe("hero-pay-question");
+  });
+
+  it("sends from the card with its placement, thanks there, and the bottom says it's done", async () => {
+    const user = userEvent.setup();
+    renderSurvey();
+    await user.click(heroBox("Benefit notices"));
+    await user.click(next());
+    await user.click(heroBox("Missed a deadline"));
+    await user.click(next());
+    await user.click(heroRadio("Yes"));
+    await waitFor(() => expect(focusedId()).toBe("hero-pay-question"));
+    await user.click(heroRadio("About $5 a month"));
+    await waitFor(() => expect(focusedId()).toBe("hero-worst-question"));
+    progress("5 of 6");
+    await user.type(hero().getByLabelText(/The worst one/), "Renewal form came late");
+    await user.click(next());
+    expect(focusedId()).toBe("hero-email-question");
+    await user.type(hero().getByLabelText(/Email for early access/), "me@example.org");
+    await user.click(hero().getByRole("button", { name: "Send my answers" }));
+
+    expect(sent).toHaveLength(1);
+    expect(sent[0]?.body).toMatchObject({
+      q1: ["benefits"],
+      q2: ["missed_deadline"],
+      q3: "yes",
+      q4: "about_5",
+      worst: "Renewal form came late",
+      email: "me@example.org",
+      palette: "harbor_sage",
+      website: "",
+      placement: "hero",
+    });
+    expect(typeof sent[0]?.body.elapsedMs).toBe("number");
+    const thanks = await hero().findByRole("status");
+    expect(thanks.textContent).toMatch(/Thank you!.*email you when early access opens/);
+    expect(document.activeElement).toBe(thanks);
+    expect(hero().getByRole("link", { name: "See it read a letter" }).getAttribute("href")).toBe(
+      "#xray",
+    );
+    expect(document.getElementById("survey-form")).toBeNull();
+    expect(screen.getByText("Thanks, you've already answered.")).toBeTruthy();
+  });
+
+  it("skips the optional steps: Skip clears the worst one, and on the email step sends", async () => {
+    const user = userEvent.setup();
+    renderSurvey();
+    await user.click(heroBox("Medical bills"));
+    await user.click(next());
+    await user.click(next());
+    await user.click(heroRadio("No"));
+    await waitFor(() => expect(focusedId()).toBe("hero-pay-question"));
+    await user.click(heroRadio("Pay per use"));
+    await waitFor(() => expect(focusedId()).toBe("hero-worst-question"));
+    await user.type(hero().getByLabelText(/The worst one/), "Too long a story");
+    await user.click(hero().getByRole("button", { name: "Skip" }));
+    expect(focusedId()).toBe("hero-email-question");
+    await user.type(hero().getByLabelText(/Email for early access/), "half@typed");
+    const skip = hero().getByRole("button", { name: "Skip" });
+    expect(skip.getAttribute("aria-describedby")).toBe("hero-skip-hint");
+    await user.click(skip);
+    expect(sent[0]?.body).toMatchObject({ worst: "", email: "", placement: "hero" });
+    expect((await hero().findByRole("status")).textContent).not.toMatch(/email you/);
+  });
+
+  it("keeps the visitor on the email step when the address is refused", async () => {
+    const user = userEvent.setup();
+    renderSurvey();
+    await user.click(next());
+    await user.click(next());
+    await user.click(heroRadio("Yes"));
+    await waitFor(() => expect(focusedId()).toBe("hero-pay-question"));
+    await user.click(heroRadio("A family plan"));
+    await waitFor(() => expect(focusedId()).toBe("hero-email-question"));
+    await user.type(hero().getByLabelText(/Email for early access/), "not-an-email");
+    await user.keyboard("{Enter}");
+    expect(sent).toEqual([]);
+    expect(hero().getByText("That email address doesn't look right.")).toBeTruthy();
+    expect(document.activeElement?.id).toBe("hero-email");
+    expect(hero().getByRole("alert").textContent).toMatch(/check the highlighted/);
+  });
+
+  it("goes back to the step a server refusal names", async () => {
+    reply = { ok: false, message: "That was quick!", fields: { q4: "Pick one" } };
+    const user = userEvent.setup();
+    renderSurvey();
+    await user.click(next());
+    await user.click(next());
+    await user.click(heroRadio("Yes"));
+    await waitFor(() => expect(focusedId()).toBe("hero-pay-question"));
+    await user.click(heroRadio("About $3 a month"));
+    await waitFor(() => expect(focusedId()).toBe("hero-email-question"));
+    await user.click(hero().getByRole("button", { name: "Send my answers" }));
+    await waitFor(() => expect(focusedId()).toBe("hero-pay-question"));
+    expect(hero().getByText("Pick one")).toBeTruthy();
+    expect(hero().getByRole("alert").textContent).toBe("That was quick!");
   });
 });
 
@@ -320,6 +493,7 @@ describe("the whole page", () => {
       "catches",
       "privacy",
       "pricing",
+      "hero-survey",
       "survey",
       "faq",
       "talk-to-us",

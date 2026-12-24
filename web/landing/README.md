@@ -80,6 +80,12 @@ npm run lighthouse                 # terminal 2: scores table, reports in lighth
 
    Running it again is safe: it prints `already up to date`.
 
+3. **Before deploying a change that adds a migration, run step 2 again.** Migrations only
+   add: `002_survey_placement.sql` (2026-12-24) adds a nullable `placement` column to
+   `survey_responses` and changes nothing that is already stored. The page already
+   deployed keeps working with the new column, but the new page's survey cannot save until
+   the column exists.
+
 The tables are `survey_responses`, `early_access`, `contact_messages` and `visits`, plus
 `schema_migrations`. Nothing links them to each other. None of them has a column for an
 IP address, user agent or device id, and a test fails if one is added.
@@ -136,6 +142,8 @@ Tags are lower-cased, and spaces become underscores. A tag with characters outsi
 
 - counts for every answer;
 - visits, responses and conversion per palette and per channel, with 95 % intervals;
+- where each response was sent from: the survey card in the hero or the survey section
+  near the bottom (rows sent before 2026-12-24 show as not recorded);
 - the redacted one-sentence answers;
 - the "Talk to us" messages, newest first, each with its sender type.
 

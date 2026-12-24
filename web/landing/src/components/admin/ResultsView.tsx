@@ -1,4 +1,11 @@
-import { CONTACT_KINDS, DOCUMENTS, FAIR_PRICE, HAPPENED, WOULD_USE } from "@/content/questions";
+import {
+  CONTACT_KINDS,
+  DOCUMENTS,
+  FAIR_PRICE,
+  HAPPENED,
+  PLACEMENTS,
+  WOULD_USE,
+} from "@/content/questions";
 import { percent, wilson } from "@/lib/stats";
 import type { ContactMessage, Counts, Funnel, Results } from "@/lib/store";
 
@@ -114,6 +121,47 @@ function FunnelTable({
   );
 }
 
+/** Responses by where they were sent from: the hero card, the bottom section, and rows
+ * sent before the page recorded it (2026-12-24). */
+export function PlacementTable({ counts, total }: { counts: Counts; total: number }) {
+  const rows: [string, string][] = PLACEMENTS.values.map((p) => [p, PLACEMENTS.label[p]]);
+  if (counts[""]) rows.push(["", "Not recorded (sent before 2026-12-24)"]);
+  return (
+    <table className="w-full text-sm">
+      <caption className="mb-2 text-left text-lg font-bold">Where people answered</caption>
+      <thead>
+        <tr className="text-left text-muted">
+          <th scope="col" className="py-1 pr-3">
+            Survey
+          </th>
+          <th scope="col" className="py-1 pr-3 text-right">
+            Responses
+          </th>
+          <th scope="col" className="py-1 text-right">
+            Share
+          </th>
+        </tr>
+      </thead>
+      <tbody>
+        {rows.map(([key, label]) => {
+          const n = counts[key] ?? 0;
+          return (
+            <tr key={key || "none"} className="border-t border-border/40">
+              <th scope="row" className="py-1 pr-3 text-left font-semibold">
+                {label}
+              </th>
+              <td className="py-1 pr-3 text-right tabular-nums">{n}</td>
+              <td className="py-1 text-right tabular-nums">
+                {total ? percent(n / total, 0) : "–"}
+              </td>
+            </tr>
+          );
+        })}
+      </tbody>
+    </table>
+  );
+}
+
 /**
  * The owner's results page. Emails appear only in the messages list (to reply) and never
  * in the summary; early-access emails are counted, never listed.
@@ -195,6 +243,13 @@ export function ResultsView({
             keyLabel="Channel"
             rows={results.channels}
           />
+        </div>
+        <div className={card}>
+          <PlacementTable counts={results.placements} total={results.responses} />
+          <p className="mt-3 text-sm text-muted">
+            The survey moved into the hero card on 2026-12-24; the bottom section stayed for people
+            who scroll down.
+          </p>
         </div>
         <div className="grid gap-6 md:grid-cols-2">
           {QUESTIONS.map((q) => (

@@ -1,7 +1,12 @@
 import { HERO, SURVEY_HREF } from "@/content/copy";
-import { Poll } from "./Poll";
+import { HeroSurvey } from "./HeroSurvey";
 import { buttonClass, linkClass } from "./ui";
 
+/**
+ * The headline and the survey card. On a phone the card comes right after the headline
+ * and subtext, before the buttons; on a wide screen it sits in the right-hand column. The
+ * source order is the reading order in both.
+ */
 export function Hero() {
   return (
     <section id="top" aria-labelledby="hero-title" className="relative overflow-hidden">
@@ -13,8 +18,8 @@ export function Hero() {
         aria-hidden="true"
         className="pointer-events-none absolute top-40 -left-32 h-72 w-72 rounded-full bg-accent opacity-50 blur-3xl"
       />
-      <div className="relative mx-auto grid max-w-6xl gap-12 px-4 pt-12 pb-16 sm:px-6 sm:pt-20 lg:grid-cols-[1.15fr_1fr] lg:items-center">
-        <div>
+      <div className="relative mx-auto grid max-w-6xl gap-x-12 gap-y-8 px-4 pt-12 pb-16 sm:px-6 sm:pt-20 lg:grid-cols-[1.15fr_1fr]">
+        <div className="lg:col-start-1 lg:row-start-1 lg:self-end">
           <p className="inline-flex items-center gap-2 rounded-full bg-accent px-3 py-1 text-sm font-bold">
             <span aria-hidden="true" className="h-2 w-2 rounded-full bg-brand-strong" />
             {HERO.badge}
@@ -30,7 +35,12 @@ export function Hero() {
             ))}
           </h1>
           <p className="mt-6 max-w-xl text-lg text-muted sm:text-xl">{HERO.subhead}</p>
-          <div className="mt-8 flex flex-wrap items-center gap-x-6 gap-y-4">
+        </div>
+        <div className="min-w-0 lg:col-start-2 lg:row-span-2 lg:row-start-1 lg:self-center">
+          <HeroSurvey />
+        </div>
+        <div className="lg:col-start-1 lg:row-start-2 lg:self-start">
+          <div className="flex flex-wrap items-center gap-x-6 gap-y-4">
             <a href={SURVEY_HREF} className={buttonClass}>
               {HERO.cta}
             </a>
@@ -42,7 +52,6 @@ export function Hero() {
             {HERO.status}
           </p>
         </div>
-        <Poll />
       </div>
     </section>
   );

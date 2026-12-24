@@ -1,4 +1,4 @@
-import { PRICING } from "@/content/copy";
+import { PRICING, SURVEY_HREF } from "@/content/copy";
 import { Section, linkClass } from "./ui";
 
 export function Pricing() {
@@ -11,7 +11,7 @@ export function Pricing() {
         <p className="mt-5 text-3xl font-bold">{PRICING.headline}</p>
         <p className="mt-1 text-xl text-muted">{PRICING.detail}</p>
         <p className="mt-6">
-          <a href="#q4" className={linkClass}>
+          <a href={SURVEY_HREF} className={linkClass}>
             {PRICING.ask}
           </a>
         </p>

@@ -454,3 +454,103 @@ As you listed:
 - the six screenshots;
 - the Lighthouse numbers;
 - the file list, the check output and a commit message.
+
+## Change 2026-12-24: the survey moves into the hero
+
+**Why:** the survey sat near the bottom of the page. A tap on a chip in the hero card
+scrolled people far down, and many never got there.
+
+### What changed
+
+- **The hero card is the survey, one question per step** (`HeroSurvey.tsx`). The steps
+  are the bottom survey's questions in the same order:
+  1. the documents (tick any, then Next);
+  2. what happened (tick any, then Next);
+  3. would you use it, and 4. what feels fair to pay: one tap moves on;
+  5. the worst one, only when step 1 has an answer (optional, with Skip);
+  6. the early-access email (optional), then Send.
+
+  The card also has:
+  - a progress line ("2 of 6", or "of 5" without step 5) with a bar;
+  - Back at the top, and Skip and Next or Send at the bottom.
+- **The card's height never changes between steps.** Every step sits in the same grid
+  cell, so the card is as tall as its tallest step. Steps not shown are transparent and
+  `inert`, out of reach of the pointer, the keyboard and screen readers. The thank-you
+  shares the cell too, so sending does not shrink the card. Error messages have reserved
+  space.
+- **Accessibility:**
+  - Focus moves to each new step's question.
+  - A polite live region says "Question 2 of 6".
+  - Arrow keys move between the choices of a one-tap question without moving on. Enter
+    or Next moves on, and so does a tap on the answer already chosen.
+  - A required step left empty shows its message and focuses its first choice.
+- **Reduced motion:** the steps cross-fade only when motion is allowed.
+  - **Found by the end-to-end test:** with reduced motion, the page gives every property
+    a 0.01 ms transition. A step un-hidden with `visibility` was still hidden when focus
+    moved, so Chrome refused the focus.
+  - Steps are hidden with opacity and `inert` instead.
+- **One shared state** (`SurveyBridge.tsx`):
+  - Both surveys read and write the same answers, so a tick in one shows in the other.
+  - Once either is sent, the other shows "Thanks, you've already answered."
+  - Both send through one function, with the same honeypot field, the same fill timer
+    (started when the page loads, as before) and the same schema.
+  - The state lives in the page only. After a reload the form is back. Nothing new is
+    stored in the browser, so the page still sets only its one cookie.
+- **The links:** "Join early access" (header and hero) and the pricing link go to
+  `#hero-survey`.
+- **On a phone** the card comes right after the headline and subtext, before the buttons.
+  The source order is the reading order on every screen.
+  - Document chips are 56 px tiles in two columns.
+  - One-choice and "what happened" chips fill the row, at 48 px.
+  - Next or Send fills the bottom of the card.
+  - At 390 x 844 the whole card fits on screen.
+- **`placement`:** a new column in `survey_responses` (migration
+  `002_survey_placement.sql`), `hero` or `bottom`. It is nullable, and nothing already
+  stored changes.
+  - The schema treats it as optional, so a page cached from before the change can still
+    send; those rows show as "not recorded".
+  - `/admin/results` has a "Where people answered" table with counts and shares.
+- **Removed:** the poll component. Its card became the survey. Every section, the bottom
+  survey and the hero's buttons stay.
+
+### Interpretations to check
+
+- **The consent line.** The survey has no separate consent line. Two lines do that job:
+  - The email step keeps the bottom survey's wording verbatim: stored apart from the
+    answers, deleted when early access opens or after 12 months.
+  - Step 1 says the answers are anonymous.
+
+  The "Talk to us" consent line is unchanged.
+- **Skip on the email step sends the answers without the email.** A line under the field
+  says so.
+- **The results table counts responses by survey, not conversion.** Visits cannot be
+  split by which survey a visitor would use. The before-and-after comparison is the
+  conversion per palette and channel over time.
+
+### Results (2026-12-24, local production build)
+
+- **Unit tests:** 226 (215 before). Coverage 98.6 % of statements and 95.1 % of branches.
+  `HeroSurvey.tsx` is at 99 % of statements and 96 % of branches.
+- **End-to-end tests:** 16 (13 before), in Google Chrome.
+  - axe finds no violations in any palette, including the hero card at a later step with
+    its error showing.
+  - The survey is completed from the hero on desktop and on a phone (Pixel 7). The card's
+    height is checked at each step (within 1 px), and the phone run checks tap sizes.
+  - The bottom survey still sends, and the card then shows it is answered.
+  - The links go to the card, and the results page counts each placement.
+- **Contrast:** no new colour pairs. The palette tests and axe pass in all three palettes.
+- **Lighthouse 13.9**, simulated throttling:
+
+| Palette | Preset | Performance | Accessibility | Best practices | SEO | LCP | TBT | CLS |
+|---|---|---|---|---|---|---|---|---|
+| periwinkle_sand | mobile | 100 | 100 | 100 | 100 | 0.9 s | 0 ms | 0 |
+| periwinkle_sand | desktop | 100 | 100 | 100 | 100 | 0.2 s | 0 ms | 0 |
+| harbor_sage | mobile | 100 | 100 | 100 | 100 | 0.9 s | 0 ms | 0 |
+| harbor_sage | desktop | 100 | 100 | 100 | 100 | 0.2 s | 0 ms | 0 |
+| slate_teal | mobile | 100 | 100 | 100 | 100 | 0.9 s | 0 ms | 0 |
+| slate_teal | desktop | 100 | 100 | 100 | 100 | 0.2 s | 0 ms | 0 |
+
+- **Screenshots:** `npm run screenshots` now also captures every step of the hero card at
+  1440 x 900 and 390 x 844, into `web/landing/screenshots/hero-survey/` (gitignored).
+- **Deploying:** run `npm run db:migrate` against Neon before the new page goes live (see
+  the README). The page already deployed keeps working with the new column.

@@ -29,7 +29,14 @@ for (const palette of PALETTES) {
     await page.getByRole("button", { name: /within 30 days/ }).click();
     await page.locator("details#talk-to-us summary").click();
     await page.getByRole("button", { name: "Send my answers" }).click(); // error states too
-    await expect(page.getByText("Please choose yes, maybe or no.")).toBeVisible();
+    await expect(
+      page.locator("#survey").getByText("Please choose yes, maybe or no."),
+    ).toBeVisible();
+    expect(await axe(page)).toEqual([]);
+    // The hero card on a later step, with its own error showing.
+    const card = page.locator("#hero-survey");
+    for (let i = 0; i < 3; i++) await card.getByRole("button", { name: "Next" }).click();
+    await expect(card.getByText("Please choose yes, maybe or no.")).toBeVisible();
     expect(await axe(page)).toEqual([]);
   });
 }
@@ -89,31 +96,74 @@ test("Letter X-ray by keyboard, and without motion when asked", async ({ page })
   expect(parseFloat(duration)).toBeLessThan(0.01);
 });
 
-test("hero poll → survey → stored, and the results page counts it", async ({ browser }) => {
-  const context = await browser.newContext({ userAgent: BROWSER_UA });
+test("the survey from the hero card: one step at a time, stored with its placement", async ({
+  browser,
+}) => {
+  const context = await browser.newContext({ userAgent: BROWSER_UA, reducedMotion: "reduce" });
   const page = await context.newPage();
   await page.goto("/?utm_source=e2e_flyer&utm_medium=print");
   const palette = await page.locator("div[data-palette]").getAttribute("data-palette");
+  const card = page.locator("#hero-survey");
+  const chip = (text: string) => card.locator("label").filter({ hasText: text });
+  const heights: number[] = [];
+  const measure = async () => heights.push((await card.boundingBox())?.height ?? 0);
+  const focused = () => page.evaluate(() => document.activeElement?.id);
 
-  await page
-    .getByRole("list", { name: /stressed you this year/ })
-    .getByRole("button", { name: "Tax forms" })
-    .click();
-  const tax = page.getByRole("checkbox", { name: /Tax forms/ });
-  await expect(tax).toBeChecked();
-  await expect(tax).toBeFocused();
-  await expect(page.getByLabel(/The worst one/)).toBeVisible();
-  await page.getByLabel(/The worst one/).fill("Notice for case 123456789 arrived late");
-  // Chips are tapped on their visible label; the native input is visually hidden.
-  const chip = (text: string) => page.locator("label").filter({ hasText: text });
+  // Step 1: a tap ticks the chip where it is; nothing scrolls.
+  const before = await page.evaluate(() => window.scrollY);
+  await measure();
+  await chip("Tax forms").click();
+  await expect(card.getByRole("checkbox", { name: /Tax forms/ })).toBeChecked();
+  expect(await page.evaluate(() => window.scrollY)).toBe(before);
+  await expect(card.getByText("1 of 6", { exact: true })).toBeVisible();
+  await card.getByRole("button", { name: "Next" }).click();
+
+  // Step 2, then two one-tap questions that move on by themselves.
+  await expect.poll(focused).toBe("hero-happened-question");
+  await expect(card.getByText("2 of 6", { exact: true })).toBeVisible();
+  await measure();
   await chip("Spent hours on it").click();
+  await card.getByRole("button", { name: "Next" }).click();
+  await expect.poll(focused).toBe("hero-use-question");
+  await measure();
   await chip("Yes").click();
+  await expect.poll(focused).toBe("hero-pay-question");
+  await measure();
   await chip("About $3 a month").click();
-  await expect(page.getByRole("checkbox", { name: /Spent hours/ })).toBeChecked();
-  await expect(page.getByRole("radio", { name: "Yes" })).toBeChecked();
+
+  // The optional steps, with Back to check an answer on the way.
+  await expect.poll(focused).toBe("hero-worst-question");
+  await measure();
+  await card.getByRole("button", { name: "Back" }).click();
+  await expect(card.getByRole("radio", { name: "About $3 a month" })).toBeChecked();
+  await card.getByRole("button", { name: "Next" }).click();
+  await card.getByLabel(/The worst one/).fill("Notice for case 123456789 arrived late");
+  await card.getByRole("button", { name: "Next" }).click();
+  await expect.poll(focused).toBe("hero-email-question");
+  await expect(card.getByText("6 of 6", { exact: true })).toBeVisible();
+  await measure();
+  // The card keeps its height from step to step, so the page never jumps.
+  expect(Math.max(...heights) - Math.min(...heights)).toBeLessThanOrEqual(1);
+
+  // The progress bar does not animate when the visitor asks for less motion.
+  const bar = card.locator('[aria-hidden="true"] > div').first();
+  expect(
+    parseFloat(await bar.evaluate((el) => getComputedStyle(el).transitionDuration)),
+  ).toBeLessThan(0.01);
+
   await page.waitForTimeout(3100); // the minimum fill time
-  await page.getByRole("button", { name: "Send my answers" }).click();
-  await expect(page.getByRole("status")).toContainText("Thank you!");
+  await card.getByRole("button", { name: "Send my answers" }).click();
+  const thanks = card.getByRole("status");
+  await expect(thanks).toContainText("Thank you!");
+  await expect(thanks).toBeFocused();
+  await expect(card.getByRole("link", { name: "See it read a letter" })).toHaveAttribute(
+    "href",
+    "#xray",
+  );
+  expect((await card.boundingBox())?.height).toBeCloseTo(heights[0] ?? 0, 0);
+  // The bottom section knows: it thanks instead of asking again.
+  await expect(page.locator("#survey")).toContainText("Thanks, you've already answered.");
+  await expect(page.locator("#survey-form")).toHaveCount(0);
   await context.close();
 
   const admin = await browser.newContext({
@@ -124,10 +174,64 @@ test("hero poll → survey → stored, and the results page counts it", async ({
   const summary = results.locator("#summary");
   await expect(summary.getByRole("table", { name: /Per channel/ })).toContainText("e2e_flyer");
   await expect(summary.getByRole("table", { name: "Per palette" })).toContainText(String(palette));
+  await expect(
+    summary.getByRole("table", { name: "Where people answered" }).getByRole("row", {
+      name: /Hero card/,
+    }),
+  ).toContainText("1");
   await expect(results.locator("#free-text")).toContainText(
     "Notice for case [removed] arrived late",
   );
   await admin.close();
+});
+
+test("the bottom survey still works, and the hero card then says it's done", async ({
+  browser,
+}) => {
+  const context = await browser.newContext({ userAgent: BROWSER_UA });
+  const page = await context.newPage();
+  await page.goto("/?theme=harbor_sage");
+  const form = page.locator("#survey-form");
+  const chip = (text: string) => form.locator("label").filter({ hasText: text });
+  await chip("Maybe").click();
+  await chip("Pay per use").click();
+  await page.waitForTimeout(3100);
+  await form.getByRole("button", { name: "Send my answers" }).click();
+  await expect(page.locator("#survey").getByRole("status")).toContainText("Thank you!");
+  await expect(page.locator("#hero-survey")).toContainText("Thanks, you've already answered.");
+  await expect(page.locator("#hero-survey").getByRole("button", { name: "Next" })).toHaveCount(0);
+  await context.close();
+
+  const admin = await browser.newContext({
+    httpCredentials: { username: "owner", password: ADMIN_SECRET },
+  });
+  const results = await admin.newPage();
+  await results.goto("/admin/results?overrides=1");
+  await expect(
+    results.getByRole("table", { name: "Where people answered" }).getByRole("row", {
+      name: /Bottom section/,
+    }),
+  ).toContainText("1");
+  await admin.close();
+});
+
+test("Join early access and the pricing link go to the hero survey card", async ({ page }) => {
+  await page.goto("/?theme=periwinkle_sand");
+  const card = page.locator("#hero-survey");
+  await page.locator("#pricing").scrollIntoViewIfNeeded();
+  await page.getByRole("link", { name: "Tell us what feels fair in the survey" }).click();
+  await expect(page).toHaveURL(/#hero-survey$/);
+  await expect(card).toBeInViewport();
+  await page.locator("#faq").scrollIntoViewIfNeeded();
+  await expect(card).not.toBeInViewport();
+  await page
+    .getByRole("navigation", { name: "Main" })
+    .getByRole("link", { name: "Join early access" })
+    .click();
+  await expect(card).toBeInViewport();
+  for (const link of await page.getByRole("link", { name: "Join early access" }).all()) {
+    expect(await link.getAttribute("href")).toBe("#hero-survey");
+  }
 });
 
 test("Talk to us from the navigation, then listed for the owner", async ({ page, browser }) => {

@@ -14,6 +14,7 @@ import {
   NAME_MAX,
   NOTHING_WRONG,
   ORG_MAX,
+  PLACEMENTS,
   WORST_MAX,
   WOULD_USE,
 } from "@/content/questions";
@@ -68,6 +69,12 @@ export const surveySchema = z
     palette: z.enum(PALETTES),
     themeOverride: z.boolean(),
     utm: z.unknown().transform(sanitiseUtm),
+    // Which of the page's two surveys sent it. Optional, so a page loaded before this field
+    // existed can still send; it is then stored as not recorded (null).
+    placement: z
+      .enum(PLACEMENTS.values)
+      .optional()
+      .transform((v) => v ?? null),
     ...spamFields,
   })
   // Q5 is asked only when Q1 has an answer; without one it is dropped, never stored.
