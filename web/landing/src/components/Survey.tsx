@@ -3,117 +3,48 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 
 import { SURVEY } from "@/content/copy";
-import {
-  DOCUMENTS,
-  FAIR_PRICE,
-  HAPPENED,
-  NOTHING_WRONG,
-  WORST_MAX,
-  WOULD_USE,
-  type DocumentValue,
-  type HappenedValue,
-} from "@/content/questions";
-import { isOverride } from "@/lib/assign";
-import { fieldErrors, surveySchema } from "@/lib/forms";
-import { browserUtm } from "@/lib/utm";
+import { DOCUMENTS, FAIR_PRICE, HAPPENED, WORST_MAX, WOULD_USE } from "@/content/questions";
 import { Chip } from "./Chip";
-import { Honeypot, Status, inputClass, postJson, type SendState } from "./form-parts";
-import { scrollBehaviour } from "./motion";
+import { Honeypot, Status, inputClass, type SendState } from "./form-parts";
 import { useBridge } from "./SurveyBridge";
 import { Section, buttonClass } from "./ui";
 
+export { toggleHappened } from "./SurveyBridge";
+
 const ORDER = ["q1", "q2", "q3", "q4", "worst", "email"] as const;
 
-/** Ticks or unticks `value`; "Nothing went wrong" excludes every other answer. */
-export function toggleHappened(current: HappenedValue[], value: HappenedValue): HappenedValue[] {
-  if (current.includes(value)) return current.filter((v) => v !== value);
-  if (value === NOTHING_WRONG) return [NOTHING_WRONG];
-  return [...current.filter((v) => v !== NOTHING_WRONG), value];
-}
-
-function focusField(key: string): void {
-  const el =
-    key === "worst" || key === "email"
-      ? document.getElementById(key)
-      : document.querySelector<HTMLInputElement>(`input[name="${key}"]`);
-  el?.focus();
-}
-
+/** The survey section near the bottom, for people who scroll down. It shares its answers
+ * with the hero card, and once either is sent it says so instead of asking again. */
 export function Survey() {
-  const { palette, onPick } = useBridge();
-  const [q1, setQ1] = useState<DocumentValue[]>([]);
-  const [q2, setQ2] = useState<HappenedValue[]>([]);
-  const [q3, setQ3] = useState("");
-  const [q4, setQ4] = useState("");
-  const [worst, setWorst] = useState("");
-  const [email, setEmail] = useState("");
+  const { answers, update, toggleDoc, toggleHappened, sent, send } = useBridge();
+  const { q1, q2, q3, q4, worst, email } = answers;
   const [website, setWebsite] = useState("");
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [state, setState] = useState<SendState>({ status: "idle" });
-  const started = useRef(0);
+  const form = useRef<HTMLFormElement>(null);
   const done = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    started.current = Date.now();
-  }, []);
+    if (sent?.placement === "bottom") done.current?.focus();
+  }, [sent]);
 
-  // A tap on the hero poll ticks that answer and brings the survey into view.
-  useEffect(
-    () =>
-      onPick((doc) => {
-        setQ1((prev) => (prev.includes(doc) ? prev : [...prev, doc]));
-        const box = document.getElementById(`q1-${doc}`);
-        box?.focus({ preventScroll: true });
-        document
-          .getElementById("survey-form")
-          ?.scrollIntoView({ behavior: scrollBehaviour(), block: "start" });
-      }),
-    [onPick],
-  );
-
-  useEffect(() => {
-    if (state.status === "done") done.current?.focus();
-  }, [state.status]);
-
-  function toggleDoc(doc: DocumentValue) {
-    const next = q1.includes(doc) ? q1.filter((d) => d !== doc) : [...q1, doc];
-    setQ1(next);
-    if (next.length === 0) setWorst(""); // Q5 hides, and its answer goes with it
+  function focusField(key: string): void {
+    const el =
+      key === "worst" || key === "email"
+        ? form.current?.querySelector<HTMLElement>(`#${key}`)
+        : form.current?.querySelector<HTMLInputElement>(`input[name="${key}"]`);
+    el?.focus();
   }
 
   async function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    const payload = {
-      q1,
-      q2,
-      q3,
-      q4,
-      worst,
-      email,
-      palette,
-      themeOverride: isOverride(window.location.search, palette),
-      utm: browserUtm(),
-      website,
-      elapsedMs: Date.now() - started.current,
-    };
-    const check = surveySchema.safeParse(payload);
-    if (!check.success) {
-      const found = fieldErrors(check.error);
-      setErrors(found);
-      setState({ status: "error", message: "Please check the highlighted answers." });
-      const first = ORDER.find((k) => k in found);
-      if (first) focusField(first);
-      return;
-    }
-    setErrors({});
     setState({ status: "sending" });
-    const result = await postJson("/api/survey", payload);
-    if (result.ok) {
-      setState({ status: "done", withEmail: email.trim() !== "" });
-    } else {
-      setErrors(result.fields ?? {});
-      setState({ status: "error", message: result.message });
-    }
+    const result = await send("bottom", website);
+    if (result.ok) return;
+    setErrors(result.fields);
+    setState({ status: "error", message: result.message });
+    const first = ORDER.find((k) => k in result.fields);
+    if (first) focusField(first);
   }
 
   const err = (key: string) => errors[key];
@@ -121,7 +52,7 @@ export function Survey() {
 
   return (
     <Section id="survey" eyebrow={SURVEY.eyebrow} title={SURVEY.title} lead={SURVEY.lead}>
-      {state.status === "done" ? (
+      {sent?.placement === "bottom" ? (
         <div
           ref={done}
           tabIndex={-1}
@@ -129,10 +60,15 @@ export function Survey() {
           className="max-w-2xl rounded-3xl bg-surface p-8 shadow-soft"
         >
           <p className="text-2xl font-bold text-success">{SURVEY.thanks}</p>
-          {state.withEmail ? <p className="mt-2 text-lg">{SURVEY.thanksEmail}</p> : null}
+          {sent.withEmail ? <p className="mt-2 text-lg">{SURVEY.thanksEmail}</p> : null}
+        </div>
+      ) : sent ? (
+        <div className="max-w-2xl rounded-3xl bg-surface p-8 shadow-soft">
+          <p className="text-2xl font-bold">{SURVEY.alreadyAnswered}</p>
         </div>
       ) : (
         <form
+          ref={form}
           id="survey-form"
           noValidate
           onSubmit={submit}
@@ -170,7 +106,7 @@ export function Survey() {
                   value={v}
                   label={HAPPENED.label[v]}
                   checked={q2.includes(v)}
-                  onChange={() => setQ2((prev) => toggleHappened(prev, v))}
+                  onChange={() => toggleHappened(v)}
                 />
               ))}
             </div>
@@ -192,7 +128,7 @@ export function Survey() {
                   label={WOULD_USE.label[v]}
                   checked={q3 === v}
                   invalid={Boolean(err("q3"))}
-                  onChange={() => setQ3(v)}
+                  onChange={() => update({ q3: v })}
                 />
               ))}
             </div>
@@ -214,7 +150,7 @@ export function Survey() {
                   label={FAIR_PRICE.label[v]}
                   checked={q4 === v}
                   invalid={Boolean(err("q4"))}
-                  onChange={() => setQ4(v)}
+                  onChange={() => update({ q4: v })}
                 />
               ))}
             </div>
@@ -235,7 +171,7 @@ export function Survey() {
                 rows={2}
                 maxLength={WORST_MAX}
                 value={worst}
-                onChange={(e) => setWorst(e.target.value)}
+                onChange={(e) => update({ worst: e.target.value })}
                 aria-invalid={Boolean(err("worst")) || undefined}
                 aria-describedby={["worst-hint", errId("worst")].filter(Boolean).join(" ")}
                 className={`${inputClass} mt-3`}
@@ -261,7 +197,7 @@ export function Survey() {
               autoComplete="email"
               inputMode="email"
               value={email}
-              onChange={(e) => setEmail(e.target.value)}
+              onChange={(e) => update({ email: e.target.value })}
               aria-invalid={Boolean(err("email")) || undefined}
               aria-describedby={["email-hint", errId("email")].filter(Boolean).join(" ")}
               className={`${inputClass} mt-3 max-w-md`}

@@ -28,6 +28,7 @@ const results: Results = {
     q3: { yes: 3, no: 1 },
     q4: { about_3: 4 },
   },
+  placements: { hero: 3, "": 1 },
   palettes: [
     { key: "periwinkle_sand", visits: 40, responses: 2 },
     { key: "harbor_sage", visits: 0, responses: 0 },
@@ -65,6 +66,22 @@ const contacts: ContactMessage[] = [
 const noop = async () => undefined;
 
 describe("results view", () => {
+  it("leaves out the not-recorded row when every response has a placement", () => {
+    render(
+      <ResultsView
+        results={{ ...results, responses: 0, placements: {} }}
+        contacts={[]}
+        includeOverrides={false}
+        notice={null}
+        deleteContact={noop}
+        deleteEmail={noop}
+      />,
+    );
+    const where = screen.getByRole("table", { name: "Where people answered" });
+    expect(within(where).getAllByRole("row")).toHaveLength(3);
+    expect(where.textContent).toContain("–");
+  });
+
   it("shows counts, palettes with intervals and channels, without emails in the summary", () => {
     render(
       <ResultsView
@@ -78,6 +95,16 @@ describe("results view", () => {
     );
     const summary = document.getElementById("summary") as HTMLElement;
     expect(summary.textContent).not.toContain("@");
+    const where = within(summary).getByRole("table", { name: "Where people answered" });
+    const rows = within(where)
+      .getAllByRole("row")
+      .slice(1)
+      .map((r) => r.textContent);
+    expect(rows).toEqual([
+      "Hero card375 %",
+      "Bottom section00 %",
+      "Not recorded (sent before 2026-12-24)125 %",
+    ]);
     const palettes = within(summary).getByRole("table", { name: "Per palette" });
     expect(palettes.textContent).toContain("periwinkle_sand4025.0 %");
     expect(palettes.textContent).toMatch(/1\.\d %\sto\s1\d\.\d %/);

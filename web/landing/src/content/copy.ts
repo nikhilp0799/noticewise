@@ -16,7 +16,8 @@ export const NAV = [
 ] as const;
 
 export const TALK_HREF = "#talk-to-us";
-export const SURVEY_HREF = "#survey";
+/** "Join early access" and the pricing link go to the survey card in the hero. */
+export const SURVEY_HREF = "#hero-survey";
 
 export const HERO = {
   badge: "In development",
@@ -28,7 +29,7 @@ export const HERO = {
   status:
     "noticewise is still being built, so the app isn't available yet. Tell us what would help, and we'll build that first.",
   pollQuestion: "Which of these stressed you this year?",
-  pollHint: "Tap one to start the 45-second survey with it ticked.",
+  pollHint: "Tick any, then Next. About 45 seconds, and your answers are anonymous.",
 };
 
 export const XRAY = {
@@ -143,6 +144,31 @@ export const SURVEY = {
   sending: "Sending…",
   thanks: "Thank you! Your answers are in.",
   thanksEmail: "We'll email you when early access opens.",
+  alreadyAnswered: "Thanks, you've already answered.",
+};
+
+/** The bottom survey's questions without their numbers: the hero card shows "2 of 6". */
+const unnumbered = (text: string) => text.replace(/^\d+\.\s*/, "");
+
+/** The survey card in the hero: the same questions, one per step. */
+export const HERO_SURVEY = {
+  /** For screen readers; the bottom section keeps the survey's own title. */
+  title: "Quick survey, one question at a time",
+  progress: (step: number, total: number) => `${step} of ${total}`,
+  announce: (step: number, total: number) => `Question ${step} of ${total}`,
+  happened: { legend: unnumbered(SURVEY.q2.legend), hint: SURVEY.q2.hint },
+  use: { legend: unnumbered(SURVEY.q3.legend), hint: "Tap one." },
+  pay: { legend: unnumbered(SURVEY.q4.legend), hint: "Tap one." },
+  worst: { label: unnumbered(SURVEY.q5.label), hint: SURVEY.q5.hint },
+  email: {
+    label: SURVEY.q6.label,
+    hint: SURVEY.q6.hint,
+    skip: "Skip sends your answers without an email.",
+  },
+  next: "Next",
+  back: "Back",
+  skip: "Skip",
+  xray: "See it read a letter",
 };
 
 export const TALK = {

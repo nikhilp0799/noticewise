@@ -96,6 +96,13 @@ describe("survey validation", () => {
     expect(s.worst).toBe(validSurvey.worst);
   });
 
+  it("records which survey sent it, and stores nothing when an older page leaves it out", () => {
+    expect(surveySchema.parse({ ...validSurvey, placement: "hero" }).placement).toBe("hero");
+    expect(surveySchema.parse({ ...validSurvey, placement: "bottom" }).placement).toBe("bottom");
+    expect(surveySchema.parse(validSurvey).placement).toBeNull();
+    expect(surveySchema.safeParse({ ...validSurvey, placement: "footer" }).success).toBe(false);
+  });
+
   it("requires Q3 and Q4, with plain messages", () => {
     const r = surveySchema.safeParse({ ...validSurvey, q3: "", q4: undefined });
     expect(r.success).toBe(false);

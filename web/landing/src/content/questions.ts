@@ -43,6 +43,12 @@ export const FAIR_PRICE = options([
   ["family", "A family plan"],
 ]);
 
+/** Where a survey response was sent from: the card in the hero, or the bottom section. */
+export const PLACEMENTS = options([
+  ["hero", "Hero card"],
+  ["bottom", "Bottom section"],
+]);
+
 export const CONTACT_KINDS = options([
   ["investor", "Investor"],
   ["partner", "Partner organization"],
@@ -56,6 +62,7 @@ export type DocumentValue = (typeof DOCUMENTS.values)[number];
 export type HappenedValue = (typeof HAPPENED.values)[number];
 export type WouldUseValue = (typeof WOULD_USE.values)[number];
 export type FairPriceValue = (typeof FAIR_PRICE.values)[number];
+export type Placement = (typeof PLACEMENTS.values)[number];
 export type ContactKind = (typeof CONTACT_KINDS.values)[number];
 
 export const WORST_MAX = 280;

@@ -56,13 +56,13 @@ describe("the schema", () => {
   it("applies each migration once", async () => {
     expect(await migrate(store.sql)).toEqual([]);
     const done = await store.sql("SELECT name FROM schema_migrations");
-    expect(done.map((r) => r.name)).toEqual(["001_init.sql"]);
+    expect(done.map((r) => r.name).sort()).toEqual(["001_init.sql", "002_survey_placement.sql"]);
   });
 });
 
 describe("saving", () => {
   it("stores the answers, redacting the free text, and the email apart", async () => {
-    await store.saveSurvey(survey({ email: "Dana@Example.com" }));
+    await store.saveSurvey(survey({ email: "Dana@Example.com", placement: "hero" }));
     const [row] = await store.sql("SELECT * FROM survey_responses");
     expect(row).toMatchObject({
       palette: "slate_teal",
@@ -73,6 +73,7 @@ describe("saving", () => {
       utm_source: "reddit",
       utm_medium: null,
       schema_version: 1,
+      placement: "hero",
     });
     expect(JSON.stringify(row)).not.toContain("Example.com");
     const early = await store.sql("SELECT * FROM early_access");
@@ -106,12 +107,43 @@ describe("saving", () => {
   });
 });
 
+describe("the placement column", () => {
+  it("is new and nullable: rows from before it keep every field they had", async () => {
+    const cols = await store.sql(
+      `SELECT column_name, is_nullable FROM information_schema.columns
+       WHERE table_name = 'survey_responses' ORDER BY ordinal_position`,
+    );
+    expect(cols.map((c) => c.column_name)).toEqual([
+      "id",
+      "created_at",
+      "schema_version",
+      "palette",
+      "theme_override",
+      "q1",
+      "q2",
+      "q3",
+      "q4",
+      "worst",
+      "utm_source",
+      "utm_medium",
+      "utm_campaign",
+      "placement",
+    ]);
+    expect(cols.at(-1)?.is_nullable).toBe("YES");
+    await expect(
+      store.sql(
+        "INSERT INTO survey_responses (schema_version, palette, q3, q4, placement) VALUES (1, 'harbor_sage', 'yes', 'about_3', 'footer')",
+      ),
+    ).rejects.toThrow(/check constraint/);
+  });
+});
+
 describe("results", () => {
   it("counts answers, palettes and channels, leaving out reviews by default", async () => {
     await store.countVisit("slate_teal", "reddit");
     await store.countVisit("slate_teal", "reddit");
     await store.countVisit("harbor_sage", null);
-    await store.saveSurvey(survey());
+    await store.saveSurvey(survey({ placement: "hero" }));
     await store.saveSurvey(survey({ q1: ["tax"], q3: "yes", utm: {}, palette: "harbor_sage" }));
     await store.saveSurvey(survey({ themeOverride: true, palette: "periwinkle_sand" }));
 
@@ -120,6 +152,7 @@ describe("results", () => {
     expect(r.overridesExcluded).toBe(1);
     expect(r.questions.q1).toEqual({ tax: 2, rental: 1 });
     expect(r.questions.q3).toEqual({ maybe: 1, yes: 1 });
+    expect(r.placements).toEqual({ hero: 1, "": 1 }); // "" = sent before it was recorded
     expect(r.palettes).toEqual([
       { key: "periwinkle_sand", visits: 0, responses: 0 },
       { key: "harbor_sage", visits: 1, responses: 1 },
@@ -136,6 +169,7 @@ describe("results", () => {
 
     const all = await store.results(true);
     expect(all.responses).toBe(3);
+    expect(all.placements).toEqual({ hero: 1, "": 2 });
     expect(all.overridesExcluded).toBe(0);
   });
 });

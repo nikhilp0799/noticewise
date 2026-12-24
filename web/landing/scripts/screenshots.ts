@@ -1,13 +1,15 @@
 /**
  * Full-page screenshots of every palette at desktop and phone size, from a running server
  * (default http://localhost:3000; set BASE_URL). Saved to screenshots/ (gitignored).
+ * Then each step of the hero survey card, at both sizes, in screenshots/hero-survey/; that
+ * run sends one survey, so point it at a local server with the in-memory database.
  *
  *   npm run build && npm start   # in one terminal
  *   npm run screenshots          # in another
  */
 import { mkdir } from "node:fs/promises";
 
-import { chromium } from "@playwright/test";
+import { chromium, type Browser } from "@playwright/test";
 
 import { PALETTES } from "../src/theme/palettes";
 
@@ -40,7 +42,64 @@ async function main() {
       await page.close();
     }
   }
+  await heroSteps(browser);
   await browser.close();
+}
+
+/** The hero card at every step, as a visitor goes through it, then its thank-you. */
+async function heroSteps(browser: Browser) {
+  await mkdir("screenshots/hero-survey", { recursive: true });
+  for (const size of SIZES) {
+    const mobile = size.name === "mobile";
+    const page = await browser.newPage({
+      viewport: { width: size.width, height: size.height },
+      deviceScaleFactor: mobile ? 2 : 1,
+      hasTouch: mobile,
+      isMobile: mobile,
+      reducedMotion: "reduce",
+    });
+    await page.goto(`${BASE}/?theme=periwinkle_sand`, { waitUntil: "networkidle" });
+    await page.evaluate(() => document.fonts.ready);
+    const card = page.locator("#hero-survey");
+    const chip = (text: string) => card.locator("label").filter({ hasText: text });
+    let n = 0;
+    const shot = async (name: string) => {
+      // On a phone, centre the card as a visitor would while answering it.
+      if (mobile && n > 0) {
+        await card.evaluate((el) => el.scrollIntoView({ block: "center" }));
+      }
+      await page.mouse.move(0, 0); // no hover outline on the last chip tapped
+      await page.waitForTimeout(300); // let the last tap paint
+      const file = `screenshots/hero-survey/${size.name}-${++n}-${name}.png`;
+      await page.screenshot({ path: file });
+      console.log(file);
+    };
+    if (mobile) await shot("first-view"); // what a phone shows before any scrolling
+    await chip("Insurance letters").click();
+    await chip("Medical bills").click();
+    await shot("documents");
+    await card.getByRole("button", { name: "Next" }).click();
+    await chip("Spent hours on it").click();
+    await shot("what-happened");
+    await card.getByRole("button", { name: "Next" }).click();
+    await shot("would-you-use-it");
+    await chip("Maybe").click();
+    await card.getByText("4 of 6", { exact: true }).waitFor();
+    await shot("fair-price");
+    await chip("About $3 a month").click();
+    await card.getByText("5 of 6", { exact: true }).waitFor();
+    await card
+      .getByLabel(/The worst one/)
+      .fill("The insurer's letter gave two different deadlines.");
+    await shot("worst-one");
+    await card.getByRole("button", { name: "Next" }).click();
+    await shot("email");
+    await page.waitForTimeout(3100); // the minimum fill time
+    await card.getByRole("button", { name: "Send my answers" }).click();
+    await card.getByRole("status").waitFor();
+    await shot("thanks");
+    await page.close();
+  }
 }
 
 void main();

@@ -23,6 +23,8 @@ export type Results = {
   responses: number;
   overridesExcluded: number;
   questions: { q1: Counts; q2: Counts; q3: Counts; q4: Counts };
+  /** Responses by where they were sent from; "" counts rows sent before it was recorded. */
+  placements: Counts;
   palettes: Funnel[];
   channels: Funnel[];
   earlyAccess: number;
@@ -45,8 +47,8 @@ export class PgStore {
     await this.sql(
       `INSERT INTO survey_responses
          (schema_version, palette, theme_override, q1, q2, q3, q4, worst,
-          utm_source, utm_medium, utm_campaign)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
+          utm_source, utm_medium, utm_campaign, placement)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)`,
       [
         SURVEY_SCHEMA_VERSION,
         s.palette,
@@ -59,6 +61,7 @@ export class PgStore {
         s.utm.source,
         s.utm.medium,
         s.utm.campaign,
+        s.placement,
       ],
     );
     if (s.email !== null) {
@@ -110,6 +113,7 @@ export class PgStore {
       bySource,
       ea,
       worst,
+      placements,
     ] = await Promise.all([
       q(`SELECT count(*)::int AS n FROM survey_responses WHERE ${where}`),
       q("SELECT count(*)::int AS n FROM survey_responses WHERE theme_override"),
@@ -135,6 +139,10 @@ export class PgStore {
         `SELECT created_at, worst FROM survey_responses WHERE worst IS NOT NULL AND ${where}
            ORDER BY created_at DESC LIMIT 200`,
       ),
+      q(
+        `SELECT coalesce(placement, '') AS v, count(*)::int AS n FROM survey_responses
+           WHERE ${where} GROUP BY v`,
+      ),
     ]);
     const visitCounts = counts(visits);
     const responseCounts = counts(byPalette);
@@ -145,6 +153,7 @@ export class PgStore {
       responses: num(total[0]?.n),
       overridesExcluded: includeOverrides ? 0 : num(overrides[0]?.n),
       questions: { q1: counts(q1), q2: counts(q2), q3: counts(q3), q4: counts(q4) },
+      placements: counts(placements),
       palettes: PALETTES.map((p) => ({
         key: p,
         visits: visitCounts[p] ?? 0,
