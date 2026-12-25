@@ -7,6 +7,8 @@ import { POST as postContact } from "@/app/api/contact/route";
 import { POST as postSurvey } from "@/app/api/survey/route";
 import { MESSAGES } from "@/lib/intake";
 import {
+  databaseUrl,
+  hostOf,
   migrate,
   migrationFiles,
   migrationGate,
@@ -96,7 +98,9 @@ describe("a database one migration behind the code (the 2026-12-24 outage)", () 
     const gate = await migrationGate({ DATABASE_URL: "x" }, () => store.sql);
     expect(gate.code).toBe(1);
     expect(gate.message).toContain("002_survey_placement.sql");
-    expect(gate.message).toContain("npm run db:migrate");
+    expect(gate.message).toContain(
+      "DATABASE_URL_UNPOOLED='<Neon direct connection string>' npm run db:migrate",
+    );
 
     expect(await migrate(store.sql)).toEqual(["002_survey_placement.sql"]);
     expect((await postSurvey(post("/api/survey", survey))).status).toBe(200);
@@ -124,7 +128,36 @@ describe("the migration gate", () => {
     expect(await migrationGate({ VERCEL_ENV: "preview" }, connect)).toMatchObject({ code: 0 });
     const prod = await migrationGate({ VERCEL_ENV: "production" }, connect);
     expect(prod.code).toBe(1);
-    expect(prod.message).toMatch(/DATABASE_URL is not set/);
+    expect(prod.message).toMatch(/neither DATABASE_URL nor DATABASE_URL_UNPOOLED is set/);
+  });
+
+  it("prefers Neon's direct connection, and logs only the host it read", async () => {
+    const pooled = "postgresql://app:s3cret@ep-x-pooler.neon.tech/db";
+    const direct = "postgresql://app:s3cret@ep-x.neon.tech/db";
+    expect(databaseUrl({ DATABASE_URL: pooled })).toEqual({ name: "DATABASE_URL", url: pooled });
+    expect(databaseUrl({ DATABASE_URL: pooled, DATABASE_URL_UNPOOLED: direct })).toEqual({
+      name: "DATABASE_URL_UNPOOLED",
+      url: direct,
+    });
+    expect(databaseUrl({})).toBeNull();
+    expect(hostOf(direct)).toBe("ep-x.neon.tech");
+    expect(hostOf("not a url")).toBe("an unreadable address");
+
+    const store = await storeAtFirstMigration();
+    await migrate(store.sql);
+    let used = "";
+    const ok = await migrationGate(
+      { DATABASE_URL: pooled, DATABASE_URL_UNPOOLED: direct },
+      (url) => {
+        used = url;
+        return store.sql;
+      },
+    );
+    expect(used).toBe(direct);
+    expect(ok.message).toBe(
+      "db:check: read the database at DATABASE_URL_UNPOOLED (ep-x.neon.tech): it has every migration this code needs.",
+    );
+    expect(ok.message).not.toContain("s3cret");
   });
 
   it("runs before every build", async () => {

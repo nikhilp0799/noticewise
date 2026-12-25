@@ -1,20 +1,24 @@
 /**
- * Creates or updates the tables in the database at DATABASE_URL (Neon).
+ * Creates or updates the tables in the Neon database at DATABASE_URL_UNPOOLED (the direct
+ * connection Neon recommends for migrations), or else DATABASE_URL.
  *
- *   DATABASE_URL='postgresql://...' npm run db:migrate
+ *   DATABASE_URL_UNPOOLED='postgresql://...' npm run db:migrate
  */
 import { neon } from "@neondatabase/serverless";
 
-import { migrate } from "../src/lib/migrate";
+import { databaseUrl, hostOf, migrate } from "../src/lib/migrate";
 import type { Row } from "../src/lib/store";
 
 async function main() {
-  const url = process.env.DATABASE_URL;
-  if (!url) {
-    console.error("Set DATABASE_URL to your Neon connection string first.");
+  const db = databaseUrl(process.env);
+  if (!db) {
+    console.error(
+      "Set DATABASE_URL_UNPOOLED (or DATABASE_URL) to your Neon connection string first.",
+    );
     process.exit(1);
   }
-  const query = neon(url);
+  console.log(`migrating the database at ${db.name} (${hostOf(db.url)})`);
+  const query = neon(db.url);
   const applied = await migrate(
     async (text, params) => (await query.query(text, params ?? [])) as Row[],
   );

@@ -70,15 +70,17 @@ npm run lighthouse                 # terminal 2: scores table, reports in lighth
    - Without a database, preview deployments cannot save answers: the forms tell people
      to try again later, and nothing is written. This keeps test traffic out of your
      results. If you want previews to save, enable Neon's preview branches instead.
-2. Create the tables once, from your machine. Copy the **pooled** connection string from
-   the Neon dashboard, then run:
+2. Create the tables once, from your machine. Copy the value of `DATABASE_URL_UNPOOLED`
+   (Vercel, Settings → Environment Variables, or the direct connection string in the
+   Neon dashboard; Neon recommends it for migrations), then run:
 
    ```bash
    cd web/landing
-   DATABASE_URL='postgresql://…' npm run db:migrate
+   DATABASE_URL_UNPOOLED='postgresql://…' npm run db:migrate
    ```
 
-   Running it again is safe: it prints `already up to date`.
+   It prints the host it migrated and what it applied. Running it again is safe: it
+   prints `already up to date`. The scripts also accept the pooled `DATABASE_URL`.
 
 3. **When a change adds a migration, run step 2 again before deploying it.** Migrations
    only add (`002_survey_placement.sql`, 2026-12-24, adds a nullable `placement` column to
@@ -86,10 +88,11 @@ npm run lighthouse                 # terminal 2: scores table, reports in lighth
    - **The build enforces this.** `npm run build` starts with `npm run db:check`, which
      only reads the database. A production build whose database lacks a migration stops
      with the command to run, so it never goes live; the previous deploy keeps serving. A
-     production build without `DATABASE_URL`, or one that can't reach the database, also
-     stops. Previews, CI and local builds have no database and skip the check.
+     production build with neither variable set, or one that can't read the database,
+     also stops; the log names the variable and host it read, never the password.
+     Previews, CI and local builds have no database and skip the check.
    - To see what a database is missing without building:
-     `DATABASE_URL='postgresql://…' npm run db:check`.
+     `DATABASE_URL_UNPOOLED='postgresql://…' npm run db:check`.
 
 The tables are `survey_responses`, `early_access`, `contact_messages` and `visits`, plus
 `schema_migrations`. Nothing links them to each other. None of them has a column for an

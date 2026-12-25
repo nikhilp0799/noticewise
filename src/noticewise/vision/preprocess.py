@@ -118,8 +118,10 @@ def _angles_ok(quad: np.ndarray) -> bool:
 def _letter_shaped(quad: np.ndarray) -> bool:
     """Mean long side over mean short side close to a letter page's 11 / 8.5: an outline
     that took in part of the table around the page is not."""
-    horizontal = (np.linalg.norm(quad[1] - quad[0]) + np.linalg.norm(quad[2] - quad[3])) / 2
-    vertical = (np.linalg.norm(quad[3] - quad[0]) + np.linalg.norm(quad[2] - quad[1])) / 2
+    # Plain floats: numpy 2.4's stubs (the Python 3.11 lock) can't divide its scalar by
+    # what max() and min() return for two of them.
+    horizontal = float(np.linalg.norm(quad[1] - quad[0]) + np.linalg.norm(quad[2] - quad[3])) / 2
+    vertical = float(np.linalg.norm(quad[3] - quad[0]) + np.linalg.norm(quad[2] - quad[1])) / 2
     ratio = max(horizontal, vertical) / max(1e-9, min(horizontal, vertical))
     return bool(abs(ratio / LETTER_ASPECT - 1) <= ASPECT_TOLERANCE)
 

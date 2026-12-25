@@ -725,3 +725,29 @@ except where it says so.
 - **Hand review of the 40 failures** found three bugs in the cause rules of `errors.py`
   (deadline answers compared whole against plain dates, and two near-miss false alarms);
   fixed and tested before the review. See the report's hand-review section.
+
+## CI fix (2026-12-24)
+
+- **CI had been red since 2026-12-03.** Every GitHub run failed from PR #9 on, while
+  `make check` passed on this Mac. Two causes remained on PR #25:
+  - **Python 3.11, mypy:** the lock gives Python 3.11 numpy 2.4.6 (3.12 gets 2.5.5), and
+    numpy 2.4's stubs reject the aspect-ratio division in `vision/preprocess.py`
+    `_letter_shaped`. Fixed by converting the two side lengths to `float` first; the
+    values are unchanged. Because the 3.11 leg stopped at mypy, its tests had not run on
+    CI since 2026-12-12.
+  - **Python 3.12, `test_dvc_eval_stages`:** it required every DVC dependency to exist in
+    the checkout, but `data/dataset/splits` is a DVC output, absent from a fresh clone. A
+    dependency must now exist or be the output of another stage.
+- **Reproduced before fixing**, in a copy holding only the tracked files and a Python 3.11
+  environment built from the lock (321 MB of wheels). After the fix, every CI step
+  passes on 3.11 and 3.12 there, on macOS rather than CI's Ubuntu.
+- **The frozen baseline is unchanged.** `preprocess.py` is hashed into pipeline A's OCR
+  cache key, so the edit gave every page a new OCR key.
+  - Val was rerun with `--cache-only`: Tesseract recomputed 246 OCR entries, 0 model
+    calls were made, and `data/eval/runs/val/ocr_llm` and `val_ocr_llm.json` are
+    byte-identical. The generation cache is keyed by the OCR text, so identical text
+    means identical keys.
+  - The two val stages were recorded with `dvc commit`.
+  - The config and scorer hashes are untouched, so `require_frozen` still passes.
+  - The test pages' OCR will be recomputed, on the CPU only, the next time a test split
+    is read (Step 7's report of the old test sets).
