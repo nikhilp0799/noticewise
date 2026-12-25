@@ -858,13 +858,13 @@ stages:
       nfiles: 193
     - path: src/noticewise/evals
       hash: md5
-      md5: 76915b2e226fa8793ed9a878f22ab541.dir
+      md5: 506e8bf25b07e11f5ec7ce689c622a95.dir
       size: 364009
       nfiles: 30
     - path: src/noticewise/vision
       hash: md5
-      md5: 30b732b5acb746dc2026aab0fa9def15.dir
-      size: 192051
+      md5: 916039e7060cd2e9e631747a28d3213e.dir
+      size: 192255
       nfiles: 24
     params:
       configs/eval.yaml:
@@ -964,13 +964,13 @@ stages:
       nfiles: 193
     - path: src/noticewise/evals
       hash: md5
-      md5: 76915b2e226fa8793ed9a878f22ab541.dir
+      md5: 506e8bf25b07e11f5ec7ce689c622a95.dir
       size: 364009
       nfiles: 30
     - path: src/noticewise/vision
       hash: md5
-      md5: 30b732b5acb746dc2026aab0fa9def15.dir
-      size: 192051
+      md5: 916039e7060cd2e9e631747a28d3213e.dir
+      size: 192255
       nfiles: 24
     params:
       configs/eval.yaml:

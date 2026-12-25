@@ -577,3 +577,12 @@ scrolled people far down, and many never got there.
   - It never changes the database: applying migrations stays a deliberate step.
 - **Lost:** survey answers sent between the deploy and the migration were not stored and
   cannot be recovered. The runtime logs hold only the error message, never a request body.
+- **Follow-up, 2026-12-24, 20:41 UTC:** the merge of PR #25 failed its production build,
+  and the live site stayed on the previous deploy.
+  - A single review-tagged survey sent to production at that point still got HTTP 500
+    and stored nothing, so production's database still lacked `002_survey_placement.sql`.
+  - The build failure is therefore most likely the new check doing its job. The build
+    log, readable with `npx vercel inspect <deployment> --logs`, shows which case it was:
+    the check now names the variable and host it read.
+  - The scripts now prefer `DATABASE_URL_UNPOOLED`, Neon's direct connection, and also
+    accept `DATABASE_URL`.

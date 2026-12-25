@@ -51,6 +51,11 @@ def test_exactly_one_opencv_is_installed() -> None:
 def test_dvc_eval_stages() -> None:
     stages = yaml.safe_load((REPO_ROOT / "dvc.yaml").read_text(encoding="utf-8"))["stages"]
     assert tuple(k for k in stages if k.startswith("eval_")) == EVAL_STAGES
+    outputs = {
+        out if isinstance(out, str) else next(iter(out))
+        for stage in stages.values()
+        for out in stage.get("outs", [])
+    }
     group = next(g for g in app.registered_groups if g.name == "eval")
     assert group.typer_instance is not None
     commands = {c.name for c in group.typer_instance.registered_commands}
@@ -65,7 +70,9 @@ def test_dvc_eval_stages() -> None:
             assert words[at + 1] == "eval", cmd
             assert words[at + 2] in commands, cmd
         for dep in stage["deps"]:
-            assert (REPO_ROOT / dep).exists() or dep == "data/eval/simulated", (name, dep)
+            # A dependency is either in the repository or built by another stage; DVC
+            # outputs are not in a fresh checkout (CI), so existence alone can't be required.
+            assert (REPO_ROOT / dep).exists() or dep in outputs, (name, dep)
     ledger = REPO_ROOT / "docs" / "results" / "step3_test_runs.jsonl"
     finished = {
         json.loads(line)["pipeline"]

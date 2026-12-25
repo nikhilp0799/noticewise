@@ -37,41 +37,74 @@ export async function pendingMigrations(sql: Sql): Promise<string[]> {
   return (await migrationFiles()).filter((f) => !done.has(f));
 }
 
+export type DatabaseEnv = {
+  DATABASE_URL?: string;
+  DATABASE_URL_UNPOOLED?: string;
+  VERCEL_ENV?: string;
+};
+
+/**
+ * The connection string the scripts use: Neon's direct (unpooled) one when it is set, as
+ * Neon recommends for migrations, else the pooled one. Both work with the HTTP driver.
+ */
+export function databaseUrl(
+  env: Readonly<Record<string, string | undefined>>,
+): { name: string; url: string } | null {
+  if (env.DATABASE_URL_UNPOOLED)
+    return { name: "DATABASE_URL_UNPOOLED", url: env.DATABASE_URL_UNPOOLED };
+  if (env.DATABASE_URL) return { name: "DATABASE_URL", url: env.DATABASE_URL };
+  return null;
+}
+
+/** The host only, for logs: never the user or password. */
+export function hostOf(url: string): string {
+  try {
+    return new URL(url).host || "an unreadable address";
+  } catch {
+    return "an unreadable address";
+  }
+}
+
 /**
  * The build gate (`npm run db:check`, run by `npm run build`). A production build fails
  * while its database lacks a migration the code needs, so a deploy can never go live
  * expecting columns that don't exist yet; the deploy already live keeps serving. Builds
  * without a database (previews, CI, local) have nothing to check, except a production
- * build, which must have one. Returns the exit code and what to print.
+ * build, which must have one. A database that can't be read fails too (thrown, and
+ * reported by the script). Returns the exit code and what to print.
  */
 export async function migrationGate(
-  env: { DATABASE_URL?: string; VERCEL_ENV?: string },
+  env: DatabaseEnv,
   connect: (url: string) => Sql,
 ): Promise<{ code: 0 | 1; message: string }> {
-  const url = env.DATABASE_URL;
-  if (!url) {
+  const db = databaseUrl(env);
+  if (!db) {
     if (env.VERCEL_ENV === "production") {
       return {
         code: 1,
         message:
-          "db:check: this is a production build but DATABASE_URL is not set, so no form could save. Connect the Neon database to Production (README, Set up the database).",
+          "db:check: this is a production build but neither DATABASE_URL nor DATABASE_URL_UNPOOLED is set, so no form could save. Connect the Neon database to Production (README, Set up the database).",
       };
     }
-    return { code: 0, message: "db:check: no DATABASE_URL in this build; nothing to check." };
+    return { code: 0, message: "db:check: no database in this build; nothing to check." };
   }
-  const pending = await pendingMigrations(connect(url));
+  const where = `${db.name} (${hostOf(db.url)})`;
+  const pending = await pendingMigrations(connect(db.url));
   if (pending.length > 0) {
     return {
       code: 1,
       message: [
-        `db:check: the database is missing ${pending.length} migration(s) this code needs: ${pending.join(", ")}.`,
+        `db:check: read the database at ${where}: it is missing ${pending.length} migration(s) this code needs: ${pending.join(", ")}.`,
         "This build is stopped so it can't go live; the deploy already live keeps serving.",
         "Apply them, then deploy again:",
-        "  cd web/landing && DATABASE_URL='<Neon pooled connection string>' npm run db:migrate",
+        "  cd web/landing && DATABASE_URL_UNPOOLED='<Neon direct connection string>' npm run db:migrate",
       ].join("\n"),
     };
   }
-  return { code: 0, message: "db:check: the database has every migration this code needs." };
+  return {
+    code: 0,
+    message: `db:check: read the database at ${where}: it has every migration this code needs.`,
+  };
 }
 
 export async function migrate(sql: Sql): Promise<string[]> {
