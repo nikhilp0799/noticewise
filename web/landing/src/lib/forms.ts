@@ -1,10 +1,11 @@
 /**
- * The survey and "Talk to us" schemas, shared by the browser and the server routes, so
+ * The survey, "Talk to us", early-access and click schemas, shared by the browser and the server routes, so
  * both check the same rules.
  */
 import { z } from "zod";
 
 import {
+  CLICK_TARGETS,
   CONTACT_KINDS,
   DOCUMENTS,
   EMAIL_MAX,
@@ -25,7 +26,8 @@ import { sanitiseUtm } from "./utm";
 // policy (no 'unsafe-eval') blocks and the browser reports.
 z.config({ jitless: true });
 
-export const SURVEY_SCHEMA_VERSION = 1;
+/** 2 (2026-12-25): Q4 gained "One price per case". */
+export const SURVEY_SCHEMA_VERSION = 2;
 
 const unique = <T>(items: readonly T[]) => new Set(items).size === items.length;
 
@@ -100,6 +102,27 @@ export const contactSchema = z.object({
   organization: optionalText(ORG_MAX, `Please keep it under ${ORG_MAX} characters.`),
   ...spamFields,
 });
+
+/** The early-access box under "Remind me" and a planned price: the email alone. */
+export const earlyAccessSchema = z.object({
+  email: z
+    .string()
+    .trim()
+    .min(1, "Please give your email.")
+    .max(EMAIL_MAX)
+    .pipe(z.email("That email address doesn't look right.")),
+  ...spamFields,
+});
+
+export type EarlyAccess = z.output<typeof earlyAccessSchema>;
+
+/** A counted click. `review` is true when the page was opened with `?theme=` or `?offer=`. */
+export const clickSchema = z.object({
+  target: z.enum(CLICK_TARGETS.values),
+  review: z.boolean(),
+});
+
+export type Click = z.output<typeof clickSchema>;
 
 export type ContactInput = z.input<typeof contactSchema>;
 export type Contact = z.output<typeof contactSchema>;

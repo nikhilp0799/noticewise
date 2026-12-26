@@ -2,7 +2,10 @@
  * Full-page screenshots of every palette at desktop and phone size, from a running server
  * (default http://localhost:3000; set BASE_URL). Saved to screenshots/ (gitignored).
  * Then each step of the hero survey card, at both sizes, in screenshots/hero-survey/; that
- * run sends one survey, so point it at a local server with the in-memory database.
+ * run sends one survey, so point it at a local server with the in-memory database. Then
+ * the 2026-12-25 additions (trust lines, the deadline note and its reminder, each planned
+ * price), in screenshots/additions/. Those clicks are made under ?theme=, so they are
+ * counted as reviews.
  *
  *   npm run build && npm start   # in one terminal
  *   npm run screenshots          # in another
@@ -11,6 +14,7 @@ import { mkdir } from "node:fs/promises";
 
 import { chromium, type Browser } from "@playwright/test";
 
+import { OFFERS } from "../src/content/questions";
 import { PALETTES } from "../src/theme/palettes";
 
 const BASE = process.env.BASE_URL ?? "http://localhost:3000";
@@ -43,7 +47,48 @@ async function main() {
     }
   }
   await heroSteps(browser);
+  await additions(browser);
   await browser.close();
+}
+
+/** The trust lines, the "By when" note with its reminder open, and each planned price. */
+async function additions(browser: Browser) {
+  await mkdir("screenshots/additions", { recursive: true });
+  for (const size of SIZES) {
+    const mobile = size.name === "mobile";
+    for (const offer of OFFERS.values) {
+      const page = await browser.newPage({
+        viewport: { width: size.width, height: size.height },
+        deviceScaleFactor: mobile ? 2 : 1,
+        reducedMotion: "reduce",
+      });
+      await page.goto(`${BASE}/?theme=harbor_sage&offer=${offer}`, { waitUntil: "networkidle" });
+      await page.evaluate(() => document.fonts.ready);
+      await page.addStyleTag({ content: "header.sticky { position: relative !important; }" });
+      const shot = async (name: string, selector: string) => {
+        await page.mouse.move(0, 0);
+        await page.waitForTimeout(300);
+        const file = `screenshots/additions/${size.name}-${name}.png`;
+        await page.locator(selector).screenshot({ path: file });
+        console.log(file);
+      };
+      if (offer === OFFERS.values[0]) {
+        await shot("hero-trust-lines", "#top");
+        await page.getByRole("button", { name: "Show what matters" }).click();
+        await page.getByRole("button", { name: /^within 30 days/ }).click();
+        await shot("deadline-note", "#note-deadline");
+        await page.getByRole("button", { name: /^Remind me/ }).click();
+        await shot("reminder-open", "#note-deadline");
+      }
+      await shot(`pricing-${offer}`, "#pricing");
+      await page
+        .locator("#pricing")
+        .getByRole("button", { name: /^Choose / })
+        .click();
+      await shot(`pricing-${offer}-open`, "#pricing");
+      await page.close();
+    }
+  }
 }
 
 /** The hero card at every step, as a visitor goes through it, then its thank-you. */

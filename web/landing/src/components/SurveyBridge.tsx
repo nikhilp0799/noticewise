@@ -13,12 +13,14 @@ import {
 
 import {
   NOTHING_WRONG,
+  type ClickTarget,
   type DocumentValue,
   type HappenedValue,
+  type Offer,
   type Placement,
 } from "@/content/questions";
 import { isOverride } from "@/lib/assign";
-import { fieldErrors, surveySchema } from "@/lib/forms";
+import { earlyAccessSchema, fieldErrors, surveySchema } from "@/lib/forms";
 import { browserUtm } from "@/lib/utm";
 import type { Palette } from "@/theme/palettes";
 import { postJson } from "./form-parts";
@@ -37,6 +39,8 @@ export type SendResult =
 
 type Bridge = {
   palette: Palette;
+  /** The planned price this page shows (the pricing section). */
+  offer: Offer;
   answers: Answers;
   update: (patch: Partial<Answers>) => void;
   toggleDoc: (doc: DocumentValue) => void;
@@ -46,6 +50,12 @@ type Bridge = {
   /** Set once either survey has been sent; both then stop showing their form. */
   sent: Sent | null;
   send: (placement: Placement, website: string, last?: Partial<Answers>) => Promise<SendResult>;
+  /** Counts a click on "Remind me" or a price, at most once per button per page view. Never
+   * waits and never fails visibly: the button opens either way. */
+  track: (target: ClickTarget) => void;
+  /** Set once an email joined early access from this page, by either way in. */
+  joined: boolean;
+  join: (email: string, website: string) => Promise<SendResult>;
 };
 
 export const CHECK_ANSWERS = "Please check the highlighted answers.";
@@ -66,9 +76,19 @@ const BridgeContext = createContext<Bridge | null>(null);
  * and write these answers, so a tick in one shows in the other, and once either is sent the
  * other says so instead of asking again. Also tells both which palette is shown.
  */
-export function SurveyBridge({ palette, children }: { palette: Palette; children: ReactNode }) {
+export function SurveyBridge({
+  palette,
+  offer,
+  children,
+}: {
+  palette: Palette;
+  offer: Offer;
+  children: ReactNode;
+}) {
   const [answers, setAnswers] = useState<Answers>(EMPTY);
   const [sent, setSent] = useState<Sent | null>(null);
+  const [joined, setJoined] = useState(false);
+  const tracked = useRef(new Set<ClickTarget>());
   // The minimum fill time counts from when the page's survey first appeared, as before.
   const started = useRef(0);
   useEffect(() => {
@@ -95,13 +115,13 @@ export function SurveyBridge({ palette, children }: { palette: Palette; children
     (all: Answers, placement: Placement | undefined, website: string) => ({
       ...all,
       palette,
-      themeOverride: isOverride(window.location.search, palette),
+      themeOverride: isOverride(window.location.search, palette, offer),
       utm: browserUtm(),
       website,
       elapsedMs: Date.now() - started.current,
       ...(placement ? { placement } : {}),
     }),
-    [palette],
+    [palette, offer],
   );
 
   const check = useCallback(() => {
@@ -122,14 +142,51 @@ export function SurveyBridge({ palette, children }: { palette: Palette; children
         return { ok: false as const, message: result.message, fields: result.fields ?? {} };
       setAnswers(all);
       setSent({ placement, withEmail: all.email.trim() !== "" });
+      if (all.email.trim() !== "") setJoined(true);
       return { ok: true as const };
     },
     [answers, payload],
   );
 
+  const track = useCallback(
+    (target: ClickTarget) => {
+      if (tracked.current.has(target)) return;
+      tracked.current.add(target);
+      const review = isOverride(window.location.search, palette, offer);
+      void postJson("/api/click", { target, review });
+    },
+    [palette, offer],
+  );
+
+  const join = useCallback(async (email: string, website: string) => {
+    const body = { email, website, elapsedMs: Date.now() - started.current };
+    const valid = earlyAccessSchema.safeParse(body);
+    if (!valid.success) {
+      return { ok: false as const, message: "", fields: fieldErrors(valid.error) };
+    }
+    const result = await postJson("/api/early-access", body);
+    if (!result.ok)
+      return { ok: false as const, message: result.message, fields: result.fields ?? {} };
+    setJoined(true);
+    return { ok: true as const };
+  }, []);
+
   const value = useMemo(
-    () => ({ palette, answers, update, toggleDoc, toggleHappened: toggle, check, sent, send }),
-    [palette, answers, update, toggleDoc, toggle, check, sent, send],
+    () => ({
+      palette,
+      offer,
+      answers,
+      update,
+      toggleDoc,
+      toggleHappened: toggle,
+      check,
+      sent,
+      send,
+      track,
+      joined,
+      join,
+    }),
+    [palette, offer, answers, update, toggleDoc, toggle, check, sent, send, track, joined, join],
   );
   return <BridgeContext.Provider value={value}>{children}</BridgeContext.Provider>;
 }

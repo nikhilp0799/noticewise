@@ -9,8 +9,21 @@ import { Survey, toggleHappened } from "@/components/Survey";
 import { SurveyBridge, useBridge } from "@/components/SurveyBridge";
 import { TalkToUs } from "@/components/TalkToUs";
 import { Landing } from "@/components/Landing";
-import { CARDS, letterText, marksInOrder } from "@/content/sample-letter";
-import { XRAY } from "@/content/copy";
+import {
+  CARDS,
+  DEADLINE,
+  DUE,
+  LETTER,
+  REMIND_LABEL,
+  addDays,
+  daysBetween,
+  letterText,
+  marksInOrder,
+  monthDay,
+} from "@/content/sample-letter";
+import { EARLY_ACCESS, FAQ, HERO, PRICING, XRAY } from "@/content/copy";
+import { Pricing } from "@/components/Pricing";
+import type { Offer } from "@/content/questions";
 
 type Sent = { url: string; body: Record<string, unknown> };
 let sent: Sent[] = [];
@@ -37,9 +50,26 @@ afterEach(() => {
 
 function renderSurvey(palette: "harbor_sage" | "slate_teal" = "harbor_sage") {
   return render(
-    <SurveyBridge palette={palette}>
+    <SurveyBridge palette={palette} offer="case_pass">
       <HeroSurvey />
       <Survey />
+    </SurveyBridge>,
+  );
+}
+
+/** The X-ray needs the page's shared state: its reminder joins early access. */
+function renderXray() {
+  return render(
+    <SurveyBridge palette="harbor_sage" offer="case_pass">
+      <LetterXray />
+    </SurveyBridge>,
+  );
+}
+
+function renderPricing(offer: Offer) {
+  return render(
+    <SurveyBridge palette="slate_teal" offer={offer}>
+      <Pricing offer={offer} />
     </SurveyBridge>,
   );
 }
@@ -350,7 +380,7 @@ describe("Letter X-ray", () => {
 
   it("reveals the notes, and works by keyboard alone", async () => {
     const user = userEvent.setup();
-    render(<LetterXray />);
+    renderXray();
     expect(screen.getByText(XRAY.placeholder)).toBeTruthy();
     const toggle = screen.getByRole("button", { name: XRAY.on });
     expect(toggle.getAttribute("aria-pressed")).toBe("false");
@@ -401,13 +431,144 @@ describe("Letter X-ray", () => {
     window.matchMedia = vi.fn().mockReturnValue({ matches: true }) as never;
     const spy = vi.spyOn(Element.prototype, "scrollIntoView");
     const user = userEvent.setup();
-    render(<LetterXray />);
+    renderXray();
     await user.click(screen.getByRole("button", { name: XRAY.on }));
     await user.click(screen.getByRole("button", { name: /Your coverage could end/ }));
     expect(spy).toHaveBeenCalledWith({ behavior: "auto", block: "nearest" });
     window.matchMedia = vi.fn().mockReturnValue({ matches: false }) as never;
     await user.click(screen.getByRole("button", { name: /Your coverage could end/ }));
     expect(spy).toHaveBeenLastCalledWith({ behavior: "smooth", block: "nearest" });
+  });
+});
+
+describe("the deadline math and the reminder", () => {
+  it("works the deadline out from the letter's own date, step by step", () => {
+    expect(LETTER.meta[0]).toEqual(["Date", "March 3, 2027"]);
+    expect(letterText()).toContain("within 30 days from the date of this notice");
+    expect(letterText()).toContain("postmarked by April 2, 2027");
+    expect(monthDay(DUE)).toBe("April 2");
+    expect(daysBetween(DEADLINE.reached, DUE)).toBe(24);
+    expect(monthDay(addDays(DUE, -DEADLINE.remindBefore))).toBe("March 28");
+    // Across a month end, and to the day.
+    expect(monthDay(addDays(new Date(Date.UTC(2027, 0, 31)), 30))).toBe("March 2");
+    const deadline = CARDS.find((c) => c.id === "deadline");
+    expect(deadline?.steps).toEqual([
+      "Notice dated March 3",
+      "+ 30 days = April 2",
+      "If it reached you March 9, you have 24 days.",
+    ]);
+    expect(`${deadline?.steps?.slice(0, 2).join(" ")}. ${deadline?.steps?.[2]}`).toBe(
+      "Notice dated March 3 + 30 days = April 2. If it reached you March 9, you have 24 days.",
+    );
+    expect(REMIND_LABEL).toBe("Remind me 5 days before April 2");
+  });
+
+  it("shows the steps in the By when note, and Remind me opens early access", async () => {
+    const user = userEvent.setup();
+    renderXray();
+    await user.click(screen.getByRole("button", { name: XRAY.on }));
+    const note = within(document.getElementById("note-deadline") as HTMLElement);
+    const steps = note.getByRole("list", { name: "The deadline, step by step" });
+    expect(within(steps).getAllByRole("listitem")).toHaveLength(3);
+
+    const remind = note.getByRole("button", { name: REMIND_LABEL });
+    expect(remind.getAttribute("aria-expanded")).toBe("false");
+    await user.click(remind);
+    expect(remind.getAttribute("aria-expanded")).toBe("true");
+    expect(document.activeElement?.textContent).toBe(XRAY.reminder.title);
+    expect(document.activeElement?.tagName).toBe("H4");
+    expect(sent).toEqual([{ url: "/api/click", body: { target: "reminder", review: false } }]);
+
+    // Escape while typing stays in the box; elsewhere in the note it goes back.
+    const email = note.getByLabelText(EARLY_ACCESS.label);
+    await user.type(email, "not-an-email");
+    await user.keyboard("{Escape}");
+    expect(document.activeElement).toBe(email);
+
+    await user.click(note.getByRole("button", { name: EARLY_ACCESS.submit }));
+    expect(note.getByText("That email address doesn't look right.")).toBeTruthy();
+    expect(document.activeElement).toBe(email);
+    expect(sent).toHaveLength(1);
+
+    await user.clear(email);
+    await user.type(email, "dana@example.org");
+    await user.click(note.getByRole("button", { name: EARLY_ACCESS.submit }));
+    expect((await note.findByRole("status")).textContent).toBe(EARLY_ACCESS.thanks);
+    expect(sent[1]?.url).toBe("/api/early-access");
+    expect(sent[1]?.body).toMatchObject({ email: "dana@example.org", website: "" });
+    expect(sent[1]?.body).not.toHaveProperty("target");
+
+    // Closing and opening again is not counted twice in one page view.
+    await user.click(remind);
+    await user.click(remind);
+    expect(sent.filter((s) => s.url === "/api/click")).toHaveLength(1);
+    expect(note.getByRole("status").textContent).toBe(EARLY_ACCESS.thanks);
+  });
+
+  it("shows the server's refusal and keeps the form", async () => {
+    reply = { ok: false, message: "You've sent a few of these already." };
+    const user = userEvent.setup();
+    renderXray();
+    await user.click(screen.getByRole("button", { name: XRAY.on }));
+    await user.click(screen.getByRole("button", { name: REMIND_LABEL }));
+    await user.type(screen.getByLabelText(EARLY_ACCESS.label), "dana@example.org");
+    await user.click(screen.getByRole("button", { name: EARLY_ACCESS.submit }));
+    expect((await screen.findByRole("alert")).textContent).toMatch(/sent a few/);
+    expect(screen.getByLabelText(EARLY_ACCESS.label)).toBeTruthy();
+  });
+});
+
+describe("the planned price", () => {
+  it("shows the assigned option, counts a choice, and says payment isn't live", async () => {
+    const user = userEvent.setup();
+    renderPricing("case_pass");
+    const section = within(document.getElementById("pricing") as HTMLElement);
+    expect(section.getByText(PRICING.offers.case_pass.what)).toBeTruthy();
+    expect(section.queryByText(/3-letter pack/)).toBeNull();
+    const choose = section.getByRole("button", { name: "Choose Case pass" });
+    await user.click(choose);
+    expect(sent).toEqual([
+      { url: "/api/click", body: { target: "offer_case_pass", review: false } },
+    ]);
+    expect(document.activeElement?.textContent).toBe("Payment isn't live yet");
+    expect(section.getByText(/nothing to buy and nothing is charged/)).toBeTruthy();
+    expect(section.getByLabelText(EARLY_ACCESS.label)).toBeTruthy();
+  });
+
+  it("tags a click made while reviewing", async () => {
+    window.history.replaceState(null, "", "/?offer=pack_3");
+    const user = userEvent.setup();
+    renderPricing("pack_3");
+    await user.click(screen.getByRole("button", { name: "Choose 3-letter pack" }));
+    expect(sent).toEqual([{ url: "/api/click", body: { target: "offer_pack_3", review: true } }]);
+  });
+
+  it("knows an email already joined from the survey", async () => {
+    const user = userEvent.setup();
+    function Joined() {
+      const { send } = useBridge();
+      return (
+        <button
+          type="button"
+          onClick={() =>
+            void send("bottom", "", { q3: "yes", q4: "per_case", email: "a@example.org" })
+          }
+        >
+          send survey
+        </button>
+      );
+    }
+    render(
+      <SurveyBridge palette="slate_teal" offer="pack_3">
+        <Joined />
+        <Pricing offer="pack_3" />
+      </SurveyBridge>,
+    );
+    await user.click(screen.getByText("send survey"));
+    await waitFor(() => expect(sent).toHaveLength(1));
+    expect(sent[0]?.body).toMatchObject({ q4: "per_case" });
+    await user.click(screen.getByRole("button", { name: "Choose 3-letter pack" }));
+    expect(screen.getByRole("status").textContent).toBe(EARLY_ACCESS.already);
   });
 });
 
@@ -485,8 +646,9 @@ describe("Talk to us", () => {
 
 describe("the whole page", () => {
   it("renders every section in the visitor's palette, honestly labelled", () => {
-    const { container } = render(<Landing palette="slate_teal" />);
+    const { container } = render(<Landing palette="slate_teal" offer="pack_3" />);
     expect(container.querySelector('[data-palette="slate_teal"]')).toBeTruthy();
+    expect(container.querySelector('[data-offer="pack_3"]')).toBeTruthy();
     for (const id of [
       "xray",
       "how",
@@ -510,6 +672,52 @@ describe("the whole page", () => {
     expect(text).not.toMatch(/mailto:|@[a-z]+\.[a-z]/i); // no contact email anywhere
     expect(screen.getAllByRole("link", { name: "Talk to us" }).length).toBeGreaterThanOrEqual(2);
     expect(text).toContain("Investor, partner or organization helping people with paperwork?");
+
+    // The pricing story, and only the price this visitor was assigned.
+    expect(text).toContain(
+      "Checking a letter is free.If it needs action, get the full plan, deadline reminder and help with your reply.",
+    );
+    expect(text).toContain("3-letter pack");
+    expect(text).not.toMatch(/Case pass|\$4 a month|First 5 forms/);
+
+    // The trust lines sit with the main call to action.
+    const promises = screen.getByRole("list", { name: "Privacy in short" });
+    expect(
+      within(promises)
+        .getAllByRole("listitem")
+        .map((li) => li.textContent),
+    ).toEqual([
+      "Never sent to an outside AI company",
+      "Not kept by default",
+      "You can cover your name and still get an answer",
+    ]);
+    const cta = within(document.getElementById("top") as HTMLElement).getByRole("link", {
+      name: HERO.cta,
+    });
+    expect(cta.closest("div")?.nextElementSibling).toBe(promises);
+
+    // The new FAQ entry, after the legal-advice one.
+    const faq = within(document.getElementById("faq") as HTMLElement);
+    const questions = faq.getAllByRole("group").map((d) => d.querySelector("summary")?.textContent);
+    expect(questions.slice(0, 3)).toEqual([
+      "Is this legal advice?+",
+      "Why not just use ChatGPT?+",
+      "Is my data safe?+",
+    ]);
+  });
+
+  it("answers why not ChatGPT with each thing the founder listed", () => {
+    const entry = FAQ.items.find((i) => i.q === "Why not just use ChatGPT?");
+    for (const point of [
+      /shows the line of your letter it comes from/,
+      /deadline math is shown step by step/,
+      /Traps.*are flagged/,
+      /reminds you before the deadline/,
+      /helps with your reply/,
+      /never go to an outside AI company/,
+      /checking a letter is free/,
+    ])
+      expect(entry?.a).toMatch(point);
   });
 });
 

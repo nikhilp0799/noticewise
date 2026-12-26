@@ -41,6 +41,24 @@ export const FAIR_PRICE = options([
   ["about_3", "About $3 a month"],
   ["about_5", "About $5 a month"],
   ["family", "A family plan"],
+  // Added 2026-12-25 (survey version 2), last so the earlier options keep their places.
+  ["per_case", "One price per case (all letters about the same issue), about $5"],
+]);
+
+/**
+ * The planned-price test (a fake door): each visitor is shown one of these at random in the
+ * pricing section. Nothing can be bought; a click is counted and explained.
+ */
+export const OFFERS = options([
+  ["case_pass", "Case pass, about $5"],
+  ["pack_3", "3-letter pack, about $9"],
+]);
+
+/** The buttons whose clicks are counted: "Remind me" in the X-ray, and each price option. */
+export const CLICK_TARGETS = options([
+  ["reminder", "Remind me before the deadline (Letter X-ray)"],
+  ["offer_case_pass", "Case pass, about $5"],
+  ["offer_pack_3", "3-letter pack, about $9"],
 ]);
 
 /** Where a survey response was sent from: the card in the hero, or the bottom section. */
@@ -63,6 +81,15 @@ export type HappenedValue = (typeof HAPPENED.values)[number];
 export type WouldUseValue = (typeof WOULD_USE.values)[number];
 export type FairPriceValue = (typeof FAIR_PRICE.values)[number];
 export type Placement = (typeof PLACEMENTS.values)[number];
+export type Offer = (typeof OFFERS.values)[number];
+export type ClickTarget = (typeof CLICK_TARGETS.values)[number];
+
+export function isOffer(value: unknown): value is Offer {
+  return (OFFERS.values as readonly unknown[]).includes(value);
+}
+
+/** The click target for choosing a price option. */
+export const offerTarget = (offer: Offer): ClickTarget => `offer_${offer}`;
 export type ContactKind = (typeof CONTACT_KINDS.values)[number];
 
 export const WORST_MAX = 280;

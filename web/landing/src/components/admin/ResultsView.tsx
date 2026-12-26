@@ -3,11 +3,12 @@ import {
   DOCUMENTS,
   FAIR_PRICE,
   HAPPENED,
+  OFFERS,
   PLACEMENTS,
   WOULD_USE,
 } from "@/content/questions";
 import { percent, wilson } from "@/lib/stats";
-import type { ContactMessage, Counts, Funnel, Results } from "@/lib/store";
+import type { ContactMessage, Counts, Funnel, OfferFunnel, Results } from "@/lib/store";
 
 type Action = (form: FormData) => void | Promise<void>;
 
@@ -162,6 +163,74 @@ export function PlacementTable({ counts, total }: { counts: Counts; total: numbe
   );
 }
 
+/** The planned-price test: visitors shown each option, clicks on it, and the click rate. */
+export function OfferTable({
+  offers,
+  reminderClicks,
+  visits,
+}: {
+  offers: OfferFunnel[];
+  reminderClicks: number;
+  visits: number;
+}) {
+  const rows = [
+    ...offers.map((o) => ({
+      key: o.key,
+      label: OFFERS.label[o.key],
+      shown: o.visits,
+      clicks: o.clicks,
+    })),
+    {
+      key: "reminder",
+      label: "Remind me (X-ray, everyone)",
+      shown: visits,
+      clicks: reminderClicks,
+    },
+  ];
+  return (
+    <table className="w-full text-sm">
+      <caption className="mb-2 text-left text-lg font-bold">Planned price and Remind me</caption>
+      <thead>
+        <tr className="text-left text-muted">
+          <th scope="col" className="py-1 pr-3">
+            Button
+          </th>
+          <th scope="col" className="py-1 pr-3 text-right">
+            Shown to
+          </th>
+          <th scope="col" className="py-1 pr-3 text-right">
+            Clicks
+          </th>
+          <th scope="col" className="py-1 pr-3 text-right">
+            Click rate
+          </th>
+          <th scope="col" className="py-1 text-right">
+            95 % interval
+          </th>
+        </tr>
+      </thead>
+      <tbody>
+        {rows.map((r) => {
+          const w = wilson(r.clicks, r.shown);
+          return (
+            <tr key={r.key} className="border-t border-border/40">
+              <th scope="row" className="py-1 pr-3 text-left font-semibold">
+                {r.label}
+              </th>
+              <td className="py-1 pr-3 text-right tabular-nums">{r.shown}</td>
+              <td className="py-1 pr-3 text-right tabular-nums">{r.clicks}</td>
+              <td className="py-1 pr-3 text-right tabular-nums">{percent(w.rate)}</td>
+              <td className="py-1 text-right tabular-nums">
+                {w.low === null ? "–" : `${percent(w.low)} to ${percent(w.high)}`}
+              </td>
+            </tr>
+          );
+        })}
+      </tbody>
+    </table>
+  );
+}
+
 /**
  * The owner's results page. Emails appear only in the messages list (to reply) and never
  * in the summary; early-access emails are counted, never listed.
@@ -191,14 +260,15 @@ export function ResultsView({
           {contacts.length} messages.{" "}
           {includeOverrides ? (
             <>
-              Including <code>?theme=</code> review visits.{" "}
+              Including reviews (<code>?theme=</code> or <code>?offer=</code>).{" "}
               <a className="font-semibold text-brand-strong underline" href="/admin/results">
                 Leave them out
               </a>
             </>
           ) : (
             <>
-              {results.overridesExcluded} response(s) sent under <code>?theme=</code> left out.{" "}
+              {results.overridesExcluded} response(s) sent while reviewing (<code>?theme=</code> or{" "}
+              <code>?offer=</code>) left out.{" "}
               <a
                 className="font-semibold text-brand-strong underline"
                 href="/admin/results?overrides=1"
@@ -243,6 +313,22 @@ export function ResultsView({
             keyLabel="Channel"
             rows={results.channels}
           />
+        </div>
+        <div className={card}>
+          <OfferTable
+            offers={results.offers}
+            reminderClicks={results.reminderClicks}
+            visits={results.visits}
+          />
+          <p className="mt-3 text-sm text-muted">
+            Each visitor is shown one planned price at random (from 2026-12-25); nothing can be
+            bought. Shown to: visitors assigned that price, whether or not they scrolled to it.
+            Clicks: at most one per button per page view, so a visitor who comes back can click
+            again. Remind me is compared with every counted visit.{" "}
+            {includeOverrides
+              ? "Clicks made while reviewing are included."
+              : `${results.reviewClicksExcluded} click(s) made while reviewing left out.`}
+          </p>
         </div>
         <div className={card}>
           <PlacementTable counts={results.placements} total={results.responses} />

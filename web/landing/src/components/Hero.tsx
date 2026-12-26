@@ -1,5 +1,6 @@
 import { HERO, SURVEY_HREF } from "@/content/copy";
 import { HeroSurvey } from "./HeroSurvey";
+import { Icon } from "./Icon";
 import { buttonClass, linkClass } from "./ui";
 
 /**
@@ -48,6 +49,14 @@ export function Hero() {
               {HERO.secondary}
             </a>
           </div>
+          <ul aria-label="Privacy in short" className="mt-5 grid gap-2 font-semibold sm:text-lg">
+            {HERO.trust.map((line) => (
+              <li key={line} className="flex items-start gap-2">
+                <Icon name="check" className="mt-0.5 h-5 w-5 shrink-0 text-brand-strong sm:mt-1" />
+                {line}
+              </li>
+            ))}
+          </ul>
           <p className="mt-6 max-w-xl rounded-2xl border border-border/40 bg-surface p-4 text-muted">
             {HERO.status}
           </p>

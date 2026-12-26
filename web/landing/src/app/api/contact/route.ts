@@ -7,7 +7,7 @@ export async function POST(request: Request): Promise<Response> {
     kind: "contact",
     schema: contactSchema,
     limiter: CONTACT_LIMITER,
-    hourlyCap: CONTACT_HOURLY_CAP,
+    cap: CONTACT_HOURLY_CAP,
     save: (store, { kind, message, name, email, organization }) =>
       store.saveContact({ kind, message, name, email, organization }),
   });

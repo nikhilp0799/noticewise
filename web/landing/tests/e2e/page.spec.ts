@@ -8,8 +8,11 @@ const BROWSER_UA =
   "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15";
 
 async function axe(page: Page) {
-  // Measure the settled page, not a note halfway through fading in.
-  await page.evaluate(() => Promise.all(document.getAnimations().map((a) => a.finished)));
+  // Measure the settled page, not a note halfway through fading in. A transition cut short
+  // (a hover left mid-way) rejects its promise, and has stopped too.
+  await page.evaluate(() =>
+    Promise.all(document.getAnimations().map((a) => a.finished.catch(() => undefined))),
+  );
   const result = await new AxeBuilder({ page })
     .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa", "best-practice"])
     .analyze();
@@ -27,6 +30,14 @@ for (const palette of PALETTES) {
     expect(await axe(page)).toEqual([]);
     await page.getByRole("button", { name: "Show what matters" }).click();
     await page.getByRole("button", { name: /within 30 days/ }).click();
+    // The reminder and the planned price open their early-access boxes.
+    await page.getByRole("button", { name: "Remind me 5 days before April 2" }).click();
+    await page
+      .locator("#pricing")
+      .getByRole("button", { name: /^Choose / })
+      .click();
+    await page.locator("#offer-box").getByRole("button", { name: "Join early access" }).click();
+    await expect(page.locator("#offer-box").getByText("Please give your email.")).toBeVisible();
     await page.locator("details#talk-to-us summary").click();
     await page.getByRole("button", { name: "Send my answers" }).click(); // error states too
     await expect(
@@ -41,24 +52,89 @@ for (const palette of PALETTES) {
   });
 }
 
-test("a new visitor is assigned a palette that sticks; ?theme= does not change it", async ({
+test("a new visitor gets a palette and a planned price that stick; reviews change neither", async ({
   browser,
 }) => {
   const context = await browser.newContext({ userAgent: BROWSER_UA });
   const page = await context.newPage();
   await page.goto("/");
-  const cookie = (await context.cookies()).find((c) => c.name === "nw_palette");
+  const jar = async () => Object.fromEntries((await context.cookies()).map((c) => [c.name, c]));
+  const { nw_palette: cookie, nw_offer: offer } = await jar();
   expect(PALETTES).toContain(cookie?.value);
   expect(cookie).toMatchObject({ httpOnly: true, sameSite: "Lax" });
-  expect((await context.cookies()).map((c) => c.name)).toEqual(["nw_palette"]); // the only cookie
+  expect(["case_pass", "pack_3"]).toContain(offer?.value);
+  expect(offer).toMatchObject({ httpOnly: true, sameSite: "Lax" });
+  expect(Object.keys(await jar()).sort()).toEqual(["nw_offer", "nw_palette"]); // the only two
   await page.reload();
   await expect(page.locator(`div[data-palette="${cookie?.value}"]`)).toBeVisible();
+  await expect(page.locator(`div[data-offer="${offer?.value}"]`)).toBeVisible();
+  // Only the assigned price is on the page.
+  const name = offer?.value === "case_pass" ? "Case pass" : "3-letter pack";
+  const otherName = offer?.value === "case_pass" ? "3-letter pack" : "Case pass";
+  await expect(page.locator("#pricing")).toContainText(name);
+  await expect(page.locator("body")).not.toContainText(otherName);
 
   const other = PALETTES.find((p) => p !== cookie?.value) ?? PALETTES[0];
-  await page.goto(`/?theme=${other}`);
+  const otherOffer = offer?.value === "case_pass" ? "pack_3" : "case_pass";
+  await page.goto(`/?theme=${other}&offer=${otherOffer}`);
   await expect(page.locator(`div[data-palette="${other}"]`)).toBeVisible();
-  expect((await context.cookies()).find((c) => c.name === "nw_palette")?.value).toBe(cookie?.value);
+  await expect(page.locator(`div[data-offer="${otherOffer}"]`)).toBeVisible();
+  const after = await jar();
+  expect([after.nw_palette?.value, after.nw_offer?.value]).toEqual([cookie?.value, offer?.value]);
   await context.close();
+});
+
+test("Remind me and a planned price: counted, honest, and on the results page", async ({
+  browser,
+}) => {
+  const context = await browser.newContext({ userAgent: BROWSER_UA });
+  const page = await context.newPage();
+  await page.goto("/?utm_source=e2e_price");
+  const offer = await page.locator("div[data-offer]").getAttribute("data-offer");
+  const label = offer === "case_pass" ? "Case pass, about $5" : "3-letter pack, about $9";
+
+  // The deadline, step by step, then the reminder.
+  await page.getByRole("button", { name: "Show what matters" }).click();
+  const note = page.locator("#note-deadline");
+  await expect(note.getByRole("list", { name: "The deadline, step by step" })).toHaveText(
+    /Notice dated March 3\s*\+ 30 days = April 2\s*If it reached you March 9, you have 24 days\./,
+  );
+  const clicked = page.waitForResponse("**/api/click");
+  await note.getByRole("button", { name: "Remind me 5 days before April 2" }).click();
+  expect((await clicked).status()).toBe(200);
+  await expect(page.locator(":focus")).toHaveText("Reminders come with early access");
+  await page.waitForTimeout(3100);
+  await note.getByLabel("Email for early access").fill("e2e-reminder@example.org");
+  await note.getByRole("button", { name: "Join early access" }).click();
+  await expect(note.getByRole("status")).toContainText("You're on the list.");
+
+  // The price: the truth, and the box knows the email is in.
+  const priceClick = page.waitForResponse("**/api/click");
+  await page
+    .locator("#pricing")
+    .getByRole("button", { name: /^Choose / })
+    .click();
+  expect((await priceClick).status()).toBe(200);
+  await expect(page.locator("#offer-box")).toContainText("Payment isn't live yet");
+  await expect(page.locator("#offer-box").getByRole("status")).toHaveText(
+    "You're on the list already.",
+  );
+  await context.close();
+
+  const admin = await browser.newContext({
+    httpCredentials: { username: "owner", password: ADMIN_SECRET },
+  });
+  const results = await admin.newPage();
+  await results.goto("/admin/results");
+  const table = results.getByRole("table", { name: "Planned price and Remind me" });
+  const cells = async (name: string | RegExp) =>
+    (await table.getByRole("row", { name }).locator("td").allTextContents()).map(Number);
+  const [shown, clicks] = await cells(label);
+  expect(shown).toBeGreaterThanOrEqual(1);
+  expect(clicks).toBe(1);
+  expect((await cells(/Remind me/))[1]).toBe(1);
+  expect(await axe(results)).toEqual([]);
+  await admin.close();
 });
 
 test("loads nothing from other sites and sends a strict content security policy", async ({
