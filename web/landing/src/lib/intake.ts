@@ -1,13 +1,13 @@
 /**
- * The shared path of both forms: size limit, honeypot, rate limit, validation, minimum
- * fill time, hourly cap, then save. Nothing from the request headers is stored or logged;
+ * The shared path of the forms (survey, "Talk to us", early access): size limit, honeypot,
+ * rate limit, validation, minimum fill time, the cap across everyone, then save. Nothing from the request headers is stored or logged;
  * only rate-limit.ts reads the sender's address, and it keeps an HMAC in memory only.
  */
 import type { z } from "zod";
 
 import { fieldErrors } from "./forms";
 import { senderKey, type RateLimiter } from "./rate-limit";
-import { getStore, type PgStore } from "./store";
+import { getStore, type CapKind, type PgStore } from "./store";
 
 export const MAX_BODY_CHARS = 16_000;
 export const MIN_FILL_MS = 3_000;
@@ -32,10 +32,12 @@ function reply(status: number, body: Reply): Response {
 type Spam = { website: string; elapsedMs: number };
 
 export type IntakeOptions<S extends z.ZodType<Spam>> = {
-  kind: "survey" | "contact";
+  kind: Exclude<CapKind, "click">;
   schema: S;
   limiter: RateLimiter;
-  hourlyCap: number;
+  /** The most rows `store.recent(kind)` may already count: per hour, or per day for
+   * early access. */
+  cap: number;
   save: (store: PgStore, data: z.output<S>) => Promise<void>;
   store?: () => Promise<PgStore | null>;
 };
@@ -76,7 +78,7 @@ export async function intake<S extends z.ZodType<Spam>>(
   try {
     const store = await (options.store ?? getStore)();
     if (!store) return reply(503, { ok: false, message: MESSAGES.offline });
-    if ((await store.lastHour(options.kind)) >= options.hourlyCap) {
+    if ((await store.recent(options.kind)) >= options.cap) {
       return reply(503, { ok: false, message: MESSAGES.busy });
     }
     await options.save(store, parsed.data);

@@ -56,7 +56,11 @@ describe("the schema", () => {
   it("applies each migration once", async () => {
     expect(await migrate(store.sql)).toEqual([]);
     const done = await store.sql("SELECT name FROM schema_migrations");
-    expect(done.map((r) => r.name).sort()).toEqual(["001_init.sql", "002_survey_placement.sql"]);
+    expect(done.map((r) => r.name).sort()).toEqual([
+      "001_init.sql",
+      "002_survey_placement.sql",
+      "003_offer_test.sql",
+    ]);
   });
 });
 
@@ -72,7 +76,7 @@ describe("saving", () => {
       worst: "Landlord letter, call me on [removed]",
       utm_source: "reddit",
       utm_medium: null,
-      schema_version: 1,
+      schema_version: 2,
       placement: "hero",
     });
     expect(JSON.stringify(row)).not.toContain("Example.com");
@@ -102,8 +106,66 @@ describe("saving", () => {
     await store.saveSurvey(survey());
     await store.saveContact(contact);
     await store.sql("UPDATE contact_messages SET created_at = now() - interval '2 hours'");
-    expect(await store.lastHour("survey")).toBe(1);
-    expect(await store.lastHour("contact")).toBe(0);
+    expect(await store.recent("survey")).toBe(1);
+    expect(await store.recent("contact")).toBe(0);
+  });
+});
+
+describe("the planned-price test, clicks and early access on its own", () => {
+  it("counts offer assignments and clicks per day, and keeps reviews apart", async () => {
+    await store.countVisit("harbor_sage", null);
+    await store.countVisit("slate_teal", "reddit");
+    await store.countOfferVisit("case_pass");
+    await store.countOfferVisit("case_pass");
+    await store.countOfferVisit("pack_3");
+    await store.countClick("offer_case_pass", false);
+    await store.countClick("reminder", false);
+    await store.countClick("reminder", false);
+    await store.countClick("reminder", true);
+    expect(await store.sql("SELECT offer, count FROM offer_visits ORDER BY offer")).toEqual([
+      { offer: "case_pass", count: 2 },
+      { offer: "pack_3", count: 1 },
+    ]);
+    const r = await store.results();
+    expect(r.visits).toBe(2);
+    expect(r.offers).toEqual([
+      { key: "case_pass", visits: 2, clicks: 1 },
+      { key: "pack_3", visits: 1, clicks: 0 },
+    ]);
+    expect(r.reminderClicks).toBe(2);
+    expect(r.reviewClicksExcluded).toBe(1);
+    const all = await store.results(true);
+    expect(all.reminderClicks).toBe(3);
+    expect(all.reviewClicksExcluded).toBe(0);
+    expect(await store.recent("click")).toBe(4);
+  });
+
+  it("refuses an unknown button or price", async () => {
+    await expect(store.countClick("buy_now" as never, false)).rejects.toThrow(/check/i);
+    await expect(store.countOfferVisit("free" as never)).rejects.toThrow(/check/i);
+  });
+
+  it("stores an early-access email alone, once, and counts today's for the cap", async () => {
+    await store.saveEarlyAccess("dana@example.com");
+    await store.saveEarlyAccess("DANA@example.com");
+    await store.saveEarlyAccess("kim@example.com");
+    await store.sql(
+      "UPDATE early_access SET created_on = current_date - 1 WHERE email LIKE 'kim%'",
+    );
+    expect((await store.results()).earlyAccess).toBe(2);
+    expect(await store.recent("early_access")).toBe(1);
+    const cols = await store.sql(
+      "SELECT column_name FROM information_schema.columns WHERE table_name = 'early_access'",
+    );
+    expect(cols.map((c) => c.column_name).sort()).toEqual(["created_on", "email", "id"]);
+  });
+
+  it("stores the survey as version 2, with the per-case price", async () => {
+    await store.saveSurvey(survey({ q4: "per_case" }));
+    expect(await store.sql("SELECT schema_version, q4 FROM survey_responses")).toEqual([
+      { schema_version: 2, q4: "per_case" },
+    ]);
+    expect((await store.results()).questions.q4).toEqual({ per_case: 1 });
   });
 });
 

@@ -26,6 +26,12 @@ export const HERO = {
     "noticewise reads a confusing letter with you, tells you in plain words what it means and what to do next, and helps you get the form right. Your letters never go to an outside AI company.",
   cta: "Join early access",
   secondary: "See it read a letter",
+  /** Next to the main call to action; the privacy section says what each one means. */
+  trust: [
+    "Never sent to an outside AI company",
+    "Not kept by default",
+    "You can cover your name and still get an answer",
+  ],
   status:
     "noticewise is still being built, so the app isn't available yet. Tell us what would help, and we'll build that first.",
   pollQuestion: "Which of these stressed you this year?",
@@ -43,6 +49,21 @@ export const XRAY = {
   placeholder: "Turn on the X-ray to see 8 things this letter wants you to notice.",
   showInLetter: "Show in letter",
   keyboard: "Tip: use Tab to move between highlights, Enter to open a note, Escape to go back.",
+  /** The "By when" note's reminder button (its label is built from the letter's dates). */
+  reminder: {
+    title: "Reminders come with early access",
+    body: "noticewise is still being built, so it can't send reminders yet. Leave your email and we'll write when you can try it.",
+  },
+};
+
+/** The small early-access form that opens from "Remind me" and from a planned price. */
+export const EARLY_ACCESS = {
+  label: "Email for early access",
+  hint: "We keep only your email, on its own, and delete it when early access opens, or after 12 months at the latest.",
+  submit: "Join early access",
+  sending: "Sending…",
+  thanks: "You're on the list. We'll email you when early access opens.",
+  already: "You're on the list already.",
 };
 
 export const HOW = {
@@ -115,8 +136,24 @@ export const PRICING = {
   eyebrow: "Planned pricing",
   title: "Free to start",
   label: "Planned pricing, not final",
-  headline: "First 5 forms free",
-  detail: "then about $4 a month, or pay per form pack.",
+  headline: "Checking a letter is free.",
+  detail: "If it needs action, get the full plan, deadline reminder and help with your reply.",
+  option: "One option we're considering",
+  /** Each visitor sees one of these at random (the planned-price test). */
+  offers: {
+    case_pass: {
+      name: "Case pass",
+      what: "This letter + its follow-up letters for 7 days",
+      price: "about $5",
+    },
+    pack_3: { name: "3-letter pack", what: "Never expires", price: "about $9" },
+  },
+  choose: (name: string) => `Choose ${name}`,
+  /** What a click on a price option opens: the truth, then early access. */
+  notLive: {
+    title: "Payment isn't live yet",
+    body: "noticewise is still being built, so there's nothing to buy and nothing is charged. Thanks for telling us which option you'd pick: we counted the click, with nothing that identifies you. Leave your email and we'll write when early access opens.",
+  },
   ask: "Tell us what feels fair in the survey",
 };
 
@@ -200,12 +237,16 @@ export const FAQ = {
       },
     },
     {
+      q: "Why not just use ChatGPT?",
+      a: "Because noticewise is being built for exactly this kind of letter. Every answer shows the line of your letter it comes from, so you can check it. The deadline math is shown step by step. Traps, like a clause where silence counts as a yes, are flagged. It reminds you before the deadline and helps with your reply. Your letters never go to an outside AI company. And checking a letter is free.",
+    },
+    {
       q: "Is my data safe?",
       a: "That's what it's designed for: your letters never go to an outside AI company, aren't kept by default, and are never sold or used for ads. The app is still in development, so these are commitments we're building toward, not audited guarantees. This page's survey is anonymous: the privacy notice below says exactly what it stores.",
     },
     {
       q: "What does it cost?",
-      a: "The plan we're testing: your first 5 forms free, then about $4 a month, or a pack of forms you pay for once. It isn't final, and the survey asks what feels fair.",
+      a: "The plan we're testing: checking a letter is free. If it needs action, you'd pay for the full plan, a deadline reminder and help with your reply. Prices aren't set and nothing can be bought yet. The survey asks what feels fair.",
     },
     {
       q: "When can I use it?",
@@ -223,7 +264,11 @@ export const FOOTER = {
     ],
     [
       "Early-access email",
-      "Stored apart from your answers, with nothing linking the two. Deleted when early access opens, or 12 months after you gave it, whichever comes first.",
+      "From the survey, or from the early-access box that opens under “Remind me” or a planned price. Stored on its own, with nothing linking it to your answers or to which button you pressed. Deleted when early access opens, or 12 months after you gave it, whichever comes first.",
+    ],
+    [
+      "Button counts",
+      "When you press “Remind me” or choose a planned price, we add one to that button's count for the day. Nothing else is recorded with it.",
     ],
     [
       "Talk to us",
@@ -234,8 +279,8 @@ export const FOOTER = {
       "Your IP address, browser details or anything that identifies your device. Our host, Vercel, sees IP addresses in order to deliver the page, as every host does; we don't keep them.",
     ],
     [
-      "One cookie",
-      "nw_palette remembers which of three colour versions you were shown, for 90 days. No other cookies and no ad trackers. Visit statistics are cookie-free (Vercel Web Analytics).",
+      "Two cookies",
+      "nw_palette remembers which of three colour versions you were shown, and nw_offer which of two planned prices, each for 90 days. No other cookies and no ad trackers. Visit statistics are cookie-free (Vercel Web Analytics).",
     ],
     [
       "Questions or deletion",

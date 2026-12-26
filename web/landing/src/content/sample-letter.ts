@@ -15,7 +15,69 @@ export type MarkTone = "act" | "time" | "risk" | "missing";
 export type CardId =
   "act" | "missing" | "deadline" | "respond" | "ignore" | "trap" | "received" | "money";
 
-export type Card = { id: CardId; tone: MarkTone; label: string; title: string; body: string };
+export type Card = {
+  id: CardId;
+  tone: MarkTone;
+  label: string;
+  title: string;
+  body: string;
+  /** The deadline arithmetic, one step per line (the "By when" note only). */
+  steps?: string[];
+};
+
+// ------------------------------------------------------------------ the deadline math
+
+const MONTHS = [
+  "January",
+  "February",
+  "March",
+  "April",
+  "May",
+  "June",
+  "July",
+  "August",
+  "September",
+  "October",
+  "November",
+  "December",
+] as const;
+
+/** "March 3": month and day, in UTC, without Intl so server and browser always agree. */
+export function monthDay(d: Date): string {
+  return `${MONTHS[d.getUTCMonth()] as string} ${d.getUTCDate()}`;
+}
+
+export function addDays(d: Date, days: number): Date {
+  return new Date(d.getTime() + days * 86_400_000);
+}
+
+export function daysBetween(from: Date, to: Date): number {
+  return Math.round((to.getTime() - from.getTime()) / 86_400_000);
+}
+
+/**
+ * The "By when" note's arithmetic, from the letter's own date and rule. `reached` is an
+ * example arrival date, and `remindBefore` the reminder the demo offers.
+ */
+export const DEADLINE = {
+  dated: new Date(Date.UTC(2027, 2, 3)),
+  days: 30,
+  reached: new Date(Date.UTC(2027, 2, 9)),
+  remindBefore: 5,
+} as const;
+
+export const DUE = addDays(DEADLINE.dated, DEADLINE.days);
+
+/** "Notice dated March 3", "+ 30 days = April 2", "If it reached you March 9, you have 24
+ * days." */
+export const DEADLINE_STEPS = [
+  `Notice dated ${monthDay(DEADLINE.dated)}`,
+  `+ ${DEADLINE.days} days = ${monthDay(DUE)}`,
+  `If it reached you ${monthDay(DEADLINE.reached)}, you have ${daysBetween(DEADLINE.reached, DUE)} days.`,
+];
+
+/** The X-ray's reminder button: "Remind me 5 days before April 2". */
+export const REMIND_LABEL = `Remind me ${DEADLINE.remindBefore} days before ${monthDay(DUE)}`;
 
 export type Segment = string | { card: CardId; text: string };
 export type Block =
@@ -125,7 +187,8 @@ export const CARDS: Card[] = [
     tone: "time",
     label: "By when",
     title: "April 2, 2027",
-    body: "30 days from the date printed on the letter (March 3), not from the day you got it. If it reached you late, you have less time than you think.",
+    body: "Counted from the date printed on the letter, not from the day you got it:",
+    steps: DEADLINE_STEPS,
   },
   {
     id: "respond",

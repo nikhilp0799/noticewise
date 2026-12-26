@@ -1,10 +1,12 @@
 /**
- * Storage for the survey, early-access emails, "Talk to us" messages and visit counts.
+ * Storage for the survey, early-access emails, "Talk to us" messages, visit counts and the
+ * click counts of the planned-price test.
  *
  * One SQL implementation over a small query function: Neon's HTTP driver in production,
  * and PGlite (Postgres compiled to WebAssembly, in memory) for tests and local work, so
  * the tests run the real migration and the real queries.
  */
+import { OFFERS, offerTarget, type ClickTarget, type Offer } from "@/content/questions";
 import type { Contact, Survey } from "./forms";
 import { SURVEY_SCHEMA_VERSION } from "./forms";
 import { redact } from "./redact";
@@ -19,6 +21,11 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export type Counts = Record<string, number>;
 export type Funnel = { key: string; visits: number; responses: number };
+/** A planned price: visitors assigned it, and clicks on it. */
+export type OfferFunnel = { key: Offer; visits: number; clicks: number };
+/** What `recent` counts against a cap: the last hour of survey answers or messages, or
+ * today's early-access emails or clicks (early_access keeps the date only). */
+export type CapKind = "survey" | "contact" | "early_access" | "click";
 export type Results = {
   responses: number;
   overridesExcluded: number;
@@ -29,6 +36,12 @@ export type Results = {
   channels: Funnel[];
   earlyAccess: number;
   worst: { createdAt: Date; text: string }[];
+  /** Every counted visit (new palette assignments), the base for the reminder's rate. */
+  visits: number;
+  offers: OfferFunnel[];
+  reminderClicks: number;
+  /** Clicks made while reviewing (`?theme=` or `?offer=`), left out unless included. */
+  reviewClicksExcluded: number;
 };
 export type ContactFields = Omit<Contact, "website" | "elapsedMs">;
 export type ContactMessage = ContactFields & { id: string; createdAt: Date };
@@ -64,12 +77,15 @@ export class PgStore {
         s.placement,
       ],
     );
-    if (s.email !== null) {
-      await this.sql(
-        "INSERT INTO early_access (email) VALUES ($1) ON CONFLICT (lower(email)) DO NOTHING",
-        [s.email],
-      );
-    }
+    if (s.email !== null) await this.saveEarlyAccess(s.email);
+  }
+
+  /** An early-access email on its own (an address already on the list is left as it is). */
+  async saveEarlyAccess(email: string): Promise<void> {
+    await this.sql(
+      "INSERT INTO early_access (email) VALUES ($1) ON CONFLICT (lower(email)) DO NOTHING",
+      [email],
+    );
   }
 
   async saveContact(c: ContactFields): Promise<void> {
@@ -88,12 +104,34 @@ export class PgStore {
     );
   }
 
-  /** Rows stored in the last hour, for the hourly cap. */
-  async lastHour(kind: "survey" | "contact"): Promise<number> {
-    const table = kind === "survey" ? "survey_responses" : "contact_messages";
-    const [row] = await this.sql(
-      `SELECT count(*)::int AS n FROM ${table} WHERE created_at > now() - interval '1 hour'`,
+  /** A new visitor assigned a planned price. */
+  async countOfferVisit(offer: Offer): Promise<void> {
+    await this.sql(
+      `INSERT INTO offer_visits (day, offer, count) VALUES (current_date, $1, 1)
+       ON CONFLICT (day, offer) DO UPDATE SET count = offer_visits.count + 1`,
+      [offer],
     );
+  }
+
+  async countClick(target: ClickTarget, review: boolean): Promise<void> {
+    await this.sql(
+      `INSERT INTO clicks (day, target, review, count) VALUES (current_date, $1, $2, 1)
+       ON CONFLICT (day, target, review) DO UPDATE SET count = clicks.count + 1`,
+      [target, review],
+    );
+  }
+
+  /** What counts against a cap (see CapKind). */
+  async recent(kind: CapKind): Promise<number> {
+    const query = {
+      survey:
+        "SELECT count(*)::int AS n FROM survey_responses WHERE created_at > now() - interval '1 hour'",
+      contact:
+        "SELECT count(*)::int AS n FROM contact_messages WHERE created_at > now() - interval '1 hour'",
+      early_access: "SELECT count(*)::int AS n FROM early_access WHERE created_on = current_date",
+      click: "SELECT coalesce(sum(count), 0)::int AS n FROM clicks WHERE day = current_date",
+    }[kind];
+    const [row] = await this.sql(query);
     return num(row?.n);
   }
 
@@ -114,6 +152,9 @@ export class PgStore {
       ea,
       worst,
       placements,
+      offerVisits,
+      clicks,
+      reviewClicks,
     ] = await Promise.all([
       q(`SELECT count(*)::int AS n FROM survey_responses WHERE ${where}`),
       q("SELECT count(*)::int AS n FROM survey_responses WHERE theme_override"),
@@ -143,12 +184,20 @@ export class PgStore {
         `SELECT coalesce(placement, '') AS v, count(*)::int AS n FROM survey_responses
            WHERE ${where} GROUP BY v`,
       ),
+      q("SELECT offer AS v, sum(count)::int AS n FROM offer_visits GROUP BY offer"),
+      q(
+        `SELECT target AS v, sum(count)::int AS n FROM clicks
+           WHERE ${includeOverrides ? "TRUE" : "NOT review"} GROUP BY target`,
+      ),
+      q("SELECT coalesce(sum(count), 0)::int AS n FROM clicks WHERE review"),
     ]);
     const visitCounts = counts(visits);
     const responseCounts = counts(byPalette);
     const sourceVisits = counts(visitsBySource);
     const sourceResponses = counts(bySource);
     const sources = [...new Set([...Object.keys(sourceVisits), ...Object.keys(sourceResponses)])];
+    const offerVisitCounts = counts(offerVisits);
+    const clickCounts = counts(clicks);
     return {
       responses: num(total[0]?.n),
       overridesExcluded: includeOverrides ? 0 : num(overrides[0]?.n),
@@ -169,6 +218,14 @@ export class PgStore {
         createdAt: new Date(String(r.created_at)),
         text: String(r.worst),
       })),
+      visits: Object.values(visitCounts).reduce((a, b) => a + b, 0),
+      offers: OFFERS.values.map((o) => ({
+        key: o,
+        visits: offerVisitCounts[o] ?? 0,
+        clicks: clickCounts[offerTarget(o)] ?? 0,
+      })),
+      reminderClicks: clickCounts.reminder ?? 0,
+      reviewClicksExcluded: includeOverrides ? 0 : num(reviewClicks[0]?.n),
     };
   }
 

@@ -40,6 +40,13 @@ const results: Results = {
   ],
   earlyAccess: 3,
   worst: [{ createdAt: new Date("2027-01-02T10:00:00Z"), text: "The [removed] letter" }],
+  visits: 78,
+  offers: [
+    { key: "case_pass", visits: 40, clicks: 6 },
+    { key: "pack_3", visits: 0, clicks: 0 },
+  ],
+  reminderClicks: 9,
+  reviewClicksExcluded: 4,
 };
 
 const contacts: ContactMessage[] = [
@@ -112,7 +119,18 @@ describe("results view", () => {
       "(no tag)",
     );
     expect(summary.textContent).toContain("Tax forms3 (75 %)");
-    expect(screen.getByText(/2 response\(s\) sent under/)).toBeTruthy();
+    expect(screen.getByText(/2 response\(s\) sent while reviewing/)).toBeTruthy();
+
+    const offers = within(summary).getByRole("table", { name: "Planned price and Remind me" });
+    const offerRows = within(offers)
+      .getAllByRole("row")
+      .slice(1)
+      .map((r) => [...r.children].map((c) => c.textContent));
+    expect(offerRows[0]?.slice(0, 4)).toEqual(["Case pass, about $5", "40", "6", "15.0 %"]);
+    expect(offerRows[0]?.[4]).toMatch(/^\d+\.\d % to \d+\.\d %$/);
+    expect(offerRows[1]).toEqual(["3-letter pack, about $9", "0", "0", "–", "–"]);
+    expect(offerRows[2]?.slice(0, 4)).toEqual(["Remind me (X-ray, everyone)", "78", "9", "11.5 %"]);
+    expect(summary.textContent).toContain("4 click(s) made while reviewing left out.");
     expect(screen.getByRole("link", { name: "Include them" }).getAttribute("href")).toBe(
       "/admin/results?overrides=1",
     );
@@ -234,17 +252,25 @@ describe("admin page and actions", () => {
 
 describe("layout and pages", () => {
   it("prerenders one page per palette and nothing else", async () => {
-    const page = await import("@/app/p/[palette]/page");
+    const page = await import("@/app/p/[palette]/[offer]/page");
     expect(page.generateStaticParams()).toEqual([
-      { palette: "periwinkle_sand" },
-      { palette: "harbor_sage" },
-      { palette: "slate_teal" },
+      { palette: "periwinkle_sand", offer: "case_pass" },
+      { palette: "periwinkle_sand", offer: "pack_3" },
+      { palette: "harbor_sage", offer: "case_pass" },
+      { palette: "harbor_sage", offer: "pack_3" },
+      { palette: "slate_teal", offer: "case_pass" },
+      { palette: "slate_teal", offer: "pack_3" },
     ]);
     expect(page.dynamicParams).toBe(false);
-    const el = await page.default({ params: Promise.resolve({ palette: "harbor_sage" }) });
-    expect(el.props.palette).toBe("harbor_sage");
-    await expect(page.default({ params: Promise.resolve({ palette: "neon" }) })).rejects.toThrow(
-      "NOT_FOUND",
-    );
+    const el = await page.default({
+      params: Promise.resolve({ palette: "harbor_sage", offer: "pack_3" }),
+    });
+    expect(el.props).toEqual({ palette: "harbor_sage", offer: "pack_3" });
+    await expect(
+      page.default({ params: Promise.resolve({ palette: "neon", offer: "pack_3" }) }),
+    ).rejects.toThrow("NOT_FOUND");
+    await expect(
+      page.default({ params: Promise.resolve({ palette: "harbor_sage", offer: "free" }) }),
+    ).rejects.toThrow("NOT_FOUND");
   });
 });

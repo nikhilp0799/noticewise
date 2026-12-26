@@ -10,7 +10,7 @@ what unblocks it.
   [data_card.md](data_card.md) and the plans' limitations sections. Later README steps are
   not listed either, unless an earlier step handed them a specific piece of work.
 
-Last reviewed: 2026-12-22.
+Last reviewed: 2026-12-25.
 
 ## Waiting for the shoot's photos to be reviewed
 
@@ -199,12 +199,13 @@ Both change code that a later test rerun would hash, and item 6 rebuilds the dat
       numbers in the plan. Paste the URL into LinkedIn's Post Inspector and a draft post
       on X to see the preview, and check that og:image points at your domain.
 19. **Choose the palette and the price.**
-    - *From:* [plans/landing_page.md](plans/landing_page.md) (the A/B test and the pricing
-      question).
-    - *Why it waits:* it needs responses. Small samples mislead, and the results page shows
-      a 95 % interval per palette for this reason.
-    - *Unblocked by:* enough responses that the palettes' intervals stop overlapping, or a
-      date you set to stop the test.
+    - *From:* [plans/landing_page.md](plans/landing_page.md) (the A/B test, the pricing
+      question and, since 2026-12-25, the planned-price fake door: Case pass about $5
+      against a 3-letter pack about $9).
+    - *Why it waits:* it needs responses and clicks. Small samples mislead, and the results
+      page shows a 95 % interval per palette and per price for this reason.
+    - *Unblocked by:* enough responses and clicks that the intervals stop overlapping, or a
+      date you set to stop the tests.
 20. **Delete the early-access emails when early access opens.**
     - *From:* the page's privacy notice: emails are deleted "when early access opens, or 12
       months after you gave it, whichever comes first". The 12-month rule runs by itself
@@ -223,6 +224,18 @@ Both change code that a later test rerun would hash, and item 6 rebuilds the dat
       the plan". Numbered badges and a ring on the open pair connect them for now.
     - *Unblocked by:* your decision that the lines are worth the extra layout code. No work is
       planned otherwise.
+28. **Test the page's newer promises in the product: a covered name, source lines,
+    reminders and reply help.**
+    - *From:* [plans/landing_page.md](plans/landing_page.md), "Change 2026-12-25". The hero
+      now says "You can cover your name and still get an answer", and the FAQ says every
+      answer shows its source line, reminds you before the deadline and helps with the
+      reply. The README plans the last three (Steps 6 and 7); no step tests a photo whose
+      name is covered.
+    - *Why it waits:* no step answers questions from a real photo end to end yet. The page
+      calls these design goals, not audited guarantees.
+    - *Unblocked by:* Step 7's verifier and Step 8's evaluation harness. Add photos with the
+      name and address covered to the evaluation set and check that deadline, amount and
+      what-to-send answers come out the same; drop or reword the line if they don't.
 
 ## Done
 

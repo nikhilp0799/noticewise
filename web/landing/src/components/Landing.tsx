@@ -1,3 +1,4 @@
+import type { Offer } from "@/content/questions";
 import type { Palette } from "@/theme/palettes";
 import { Catches } from "./Catches";
 import { Faq } from "./Faq";
@@ -12,11 +13,11 @@ import { Survey } from "./Survey";
 import { SurveyBridge } from "./SurveyBridge";
 import { TalkToUs } from "./TalkToUs";
 
-/** The whole page in one palette. */
-export function Landing({ palette }: { palette: Palette }) {
+/** The whole page in one palette, showing one planned price. */
+export function Landing({ palette, offer }: { palette: Palette; offer: Offer }) {
   return (
-    <div data-palette={palette} className="min-h-dvh bg-bg text-text">
-      <SurveyBridge palette={palette}>
+    <div data-palette={palette} data-offer={offer} className="min-h-dvh bg-bg text-text">
+      <SurveyBridge palette={palette} offer={offer}>
         <Header />
         <main id="main" tabIndex={-1} className="focus:outline-none">
           <Hero />
@@ -24,7 +25,7 @@ export function Landing({ palette }: { palette: Palette }) {
           <HowItWorks />
           <Catches />
           <Privacy />
-          <Pricing />
+          <Pricing offer={offer} />
           <Survey />
           <Faq />
           <TalkToUs />

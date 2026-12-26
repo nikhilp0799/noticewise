@@ -7,7 +7,7 @@ export async function POST(request: Request): Promise<Response> {
     kind: "survey",
     schema: surveySchema,
     limiter: SURVEY_LIMITER,
-    hourlyCap: SURVEY_HOURLY_CAP,
+    cap: SURVEY_HOURLY_CAP,
     save: (store, survey) => store.saveSurvey(survey),
   });
 }

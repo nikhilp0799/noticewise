@@ -6,11 +6,14 @@ import { XRAY } from "@/content/copy";
 import {
   CARDS,
   LETTER,
+  REMIND_LABEL,
   marksInOrder,
   type CardId,
   type MarkTone,
   type Segment,
 } from "@/content/sample-letter";
+import { EarlyAccessBox } from "./EarlyAccessBox";
+import { Icon } from "./Icon";
 import { scrollBehaviour } from "./motion";
 import { Section } from "./ui";
 
@@ -66,6 +69,8 @@ export function LetterXray() {
     if (!el) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== "Escape") return;
+      // Not while typing in the reminder's email box.
+      if ((e.target as Element | null)?.closest?.("form")) return;
       const id = (e.target as Element | null)?.closest("[data-note]")?.getAttribute("data-note");
       if (!id) return;
       e.preventDefault();
@@ -244,6 +249,34 @@ export function LetterXray() {
                         {card.title}
                       </h3>
                       <p className="mt-1 text-muted">{card.body}</p>
+                      {card.steps ? (
+                        <ol
+                          aria-label="The deadline, step by step"
+                          className="mt-2 grid gap-1 rounded-xl bg-surface-alt p-3 font-semibold tabular-nums"
+                        >
+                          {card.steps.map((step) => (
+                            <li key={step}>{step}</li>
+                          ))}
+                        </ol>
+                      ) : null}
+                      {id === "deadline" ? (
+                        <div className="mt-3">
+                          <EarlyAccessBox
+                            id="reminder-box"
+                            level={4}
+                            target="reminder"
+                            trigger={
+                              <>
+                                <Icon name="clock" className="h-5 w-5" />
+                                {REMIND_LABEL}
+                              </>
+                            }
+                            triggerClass="inline-flex min-h-11 items-center gap-2 rounded-full border-2 border-brand-strong bg-surface px-4 py-2 text-left font-semibold text-brand-strong"
+                            title={XRAY.reminder.title}
+                            body={XRAY.reminder.body}
+                          />
+                        </div>
+                      ) : null}
                       <button
                         type="button"
                         onClick={() => back(id)}

@@ -586,3 +586,130 @@ scrolled people far down, and many never got there.
     the check now names the variable and host it read.
   - The scripts now prefer `DATABASE_URL_UNPOOLED`, Neon's direct connection, and also
     accept `DATABASE_URL`.
+
+## Change 2026-12-25: deadline math, a reminder and a planned-price test
+
+**Why:** more founder feedback on the page. Six additions; nothing else on the page
+changes, except the pricing story, which the new one replaces (see "Interpretations").
+
+### What changed
+
+1. **The X-ray's "By when" note shows the deadline math, step by step:** "Notice dated
+   March 3", "+ 30 days = April 2", "If it reached you March 9, you have 24 days."
+   - The lines are computed from the sample letter's own date and rule
+     (`DEADLINE` in `src/content/sample-letter.ts`), not typed in.
+   - A test checks the dates against the letter's text, and that the three lines read as
+     the founder's sentence word for word. March 9 is an example arrival date.
+2. **"Remind me 5 days before April 2"**, a button in the same note.
+   - It opens a box: "Reminders come with early access", with an email field.
+   - The click is counted (see "Data" below).
+3. **The pricing story:** "Checking a letter is free. If it needs action, get the full plan,
+   deadline reminder and help with your reply." It is still labelled *Planned pricing,
+   not final*.
+   - Under it, one paid option, chosen at random per visitor:
+     - *Case pass*: this letter + its follow-up letters for 7 days, about $5;
+     - *3-letter pack*: never expires, about $9.
+   - The visitor's option is kept in a second cookie, `nw_offer`, for 90 days, and the
+     page shows no other price anywhere.
+   - *Choose …* is counted, then opens "Payment isn't live yet". It says there is nothing
+     to buy and nothing is charged, that the click was counted with nothing that
+     identifies the visitor, and offers the same early-access box.
+   - `/admin/results` has a *Planned price and Remind me* table: for each option, the
+     visitors shown it, the clicks, the click rate and a 95 % Wilson interval. A Remind
+     me row is set against every counted visit.
+4. **Trust lines under the hero's buttons:** "Never sent to an outside AI company", "Not
+   kept by default", "You can cover your name and still get an answer".
+5. **Survey Q4** gains "One price per case (all letters about the same issue), about $5".
+   - It is the last option, so the earlier ones keep their places.
+   - `SURVEY_SCHEMA_VERSION` is now 2, so answers from before it can be told apart.
+6. **FAQ, second entry: "Why not just use ChatGPT?"** It covers every point in the brief:
+   - every answer shows its source line;
+   - the deadline math is shown;
+   - traps are flagged;
+   - reminders before the deadline and help with the reply;
+   - letters never go to an outside AI company;
+   - checking is free.
+
+   "What does it cost?" now tells the same story, without naming either option.
+
+**Data** (migration `003_offer_test.sql`). It only adds tables, so the live deploy keeps
+working once it is applied.
+- **`offer_visits(day, offer, count)`:** new price assignments. Like `visits`, bots and
+  reviews are not counted.
+- **`clicks(day, target, review, count)`:** `reminder`, `offer_case_pass` or
+  `offer_pack_3`.
+  - At most one click per button per page view.
+  - Clicks made while reviewing are kept apart, and are left out unless *Include them* is
+    on.
+- **The early-access box** posts to `/api/early-access`. It stores the email alone in
+  `early_access`, with nothing linking it to which button opened the box.
+  - It has the same honeypot, fill time and rate limit as the forms, and a daily cap of
+    500, because `early_access` keeps the date only.
+- **`/api/click`** is size-limited, rate-limited (30 per 10 minutes per sender, keyed as an
+  in-memory HMAC like the forms) and capped at 5,000 a day.
+  - A refused or failed count never shows the visitor an error.
+- **The no-IP rule holds for both new routes**, and a test covers it.
+
+**Pages:** the proxy now rewrites to `/p/<palette>/<offer>`, with six prerendered pages.
+- `?offer=case_pass` or `?offer=pack_3` reviews a price the way `?theme=` reviews a
+  palette: nothing is assigned or counted, and a survey or click sent then is tagged.
+- A visitor from before this change keeps their palette and is given a price on their
+  next visit.
+
+**The privacy notice** names the second cookie and the button counts, and says where an
+early-access email can now come from.
+
+### Interpretations to check
+
+- **"Keep everything else from v2" was read as "the current page".** No separate v2 brief
+  was found in the repository.
+- **The old pricing story is replaced, not kept beside the new one:** "First 5 forms free,
+  then about $4 a month". Showing both would contradict itself.
+  - The survey still asks about $3 and $5 a month.
+  - The section title, "Free to start", stays.
+- **"Shown to" counts visitors assigned the option, not visitors who scrolled to it.** The
+  assignment is random, so the two options' rates compare fairly. The absolute rates
+  understate interest among people who saw the price.
+- **A second cookie, `nw_offer`, rather than adding the price to `nw_palette`.** Changing
+  `nw_palette`'s contents would have reassigned every current visitor's palette. The
+  notice now says "Two cookies".
+- **"You can cover your name and still get an answer" is not tested in the product yet.**
+  The page calls its privacy points design goals; follow-up 28 asks for a test before
+  launch. The FAQ's source-line, reminder and reply-help points are planned in the
+  README (Steps 6 and 7) and are covered by the same follow-up.
+- **Remind me sits inside the "By when" note**, so it appears once the X-ray is on. It
+  says "5 days before April 2", as in the brief's example.
+- **Choosing a price says the click was counted.** An honest fake door shouldn't leave
+  the visitor thinking a choice was saved to their name.
+
+### Results (2026-12-25, local production build)
+
+- **Unit tests:** 252 (231 before). Coverage is 98.9 % of statements and 96.5 % of
+  branches.
+- **End-to-end tests:** 17 (16 before), in Google Chrome.
+  - axe finds no violations in any palette with the reminder box and the price box open,
+    the price box showing its error.
+  - A new visitor gets both cookies, and only their own price is on the page. Reviews
+    change neither cookie.
+  - A Remind me click, a joined email and a price click show up on `/admin/results` with
+    the right counts.
+- **Hero card at 390 x 844:** 741 px tall, against 777 px under the header, so it still
+  fits.
+  - The price step's new option wraps to three lines on a phone, which makes it the
+    tallest step. The first step has more empty space below its chips as a result.
+- **Lighthouse 13.9**, simulated throttling. The pages were opened with `?theme=`, so each
+  shows the first price:
+
+| Palette | Preset | Performance | Accessibility | Best practices | SEO | LCP | TBT | CLS |
+|---|---|---|---|---|---|---|---|---|
+| periwinkle_sand | mobile | 100 | 100 | 100 | 100 | 0.9 s | 0 ms | 0 |
+| periwinkle_sand | desktop | 100 | 100 | 100 | 100 | 0.2 s | 0 ms | 0 |
+| harbor_sage | mobile | 100 | 100 | 100 | 100 | 0.9 s | 10 ms | 0 |
+| harbor_sage | desktop | 100 | 100 | 100 | 100 | 0.2 s | 0 ms | 0 |
+| slate_teal | mobile | 100 | 100 | 100 | 100 | 0.9 s | 10 ms | 0 |
+| slate_teal | desktop | 100 | 100 | 100 | 100 | 0.2 s | 0 ms | 0 |
+
+- **Screenshots:** `npm run screenshots` now also captures the additions at both sizes,
+  in `web/landing/screenshots/additions/` (gitignored).
+- **Deploying:** run `npm run db:migrate` against Neon first. Until then the build check
+  stops the deploy, naming `003_offer_test.sql`.

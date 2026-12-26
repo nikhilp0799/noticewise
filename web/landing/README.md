@@ -1,8 +1,8 @@
 # noticewise landing page
 
 The public page for noticewise while it is in development. It explains the idea with a
-sample letter, runs a short survey and a "Talk to us" form, and A/B tests three colour
-palettes. The plan and the measured results are in
+sample letter, runs a short survey and a "Talk to us" form, A/B tests three colour
+palettes, and tests two planned prices with an honest fake door (nothing can be bought). The plan and the measured results are in
 [docs/plans/landing_page.md](../../docs/plans/landing_page.md).
 
 Next.js 16 (App Router), strict TypeScript, Tailwind 4. Postgres on Neon in production;
@@ -28,9 +28,10 @@ ADMIN_SECRET=local-admin-secret-123 npm run dev
 ```
 
 Preview a palette with `?theme=periwinkle_sand`, `?theme=harbor_sage` or
-`?theme=slate_teal`. Reviews like these are not counted as visits and do not change your
-assigned palette, and any survey you send while reviewing is tagged and left out of the
-per-palette comparison.
+`?theme=slate_teal`, and a planned price with `?offer=case_pass` or `?offer=pack_3` (both
+together work too). Reviews like these are not counted as visits and do not change your
+assigned palette or price. Any survey you send, or button you press, while reviewing is
+tagged and left out of the comparisons.
 
 ### Checks
 
@@ -83,8 +84,10 @@ npm run lighthouse                 # terminal 2: scores table, reports in lighth
    prints `already up to date`. The scripts also accept the pooled `DATABASE_URL`.
 
 3. **When a change adds a migration, run step 2 again before deploying it.** Migrations
-   only add (`002_survey_placement.sql`, 2026-12-24, adds a nullable `placement` column to
-   `survey_responses`), so the deploy already live keeps working once they are applied.
+   only add, so the deploy already live keeps working once they are applied:
+   - `002_survey_placement.sql` (2026-12-24) adds a nullable `placement` column to
+     `survey_responses`;
+   - `003_offer_test.sql` (2026-12-25) adds the `offer_visits` and `clicks` count tables.
    - **The build enforces this.** `npm run build` starts with `npm run db:check`, which
      only reads the database. A production build whose database lacks a migration stops
      with the command to run, so it never goes live; the previous deploy keeps serving. A
@@ -94,8 +97,9 @@ npm run lighthouse                 # terminal 2: scores table, reports in lighth
    - To see what a database is missing without building:
      `DATABASE_URL_UNPOOLED='postgresql://…' npm run db:check`.
 
-The tables are `survey_responses`, `early_access`, `contact_messages` and `visits`, plus
-`schema_migrations`. Nothing links them to each other. None of them has a column for an
+The tables are `survey_responses`, `early_access`, `contact_messages`, `visits`,
+`offer_visits` and `clicks`, plus `schema_migrations`. Nothing links them to each other.
+The last three hold daily counts only. None of them has a column for an
 IP address, user agent or device id, and a test fails if one is added.
 
 ## Environment variables
@@ -124,6 +128,8 @@ IP address, user agent or device id, and a test fails if one is added.
    - `/?theme=slate_teal` shows that palette;
    - a survey you send appears on `/admin/results` under _Include them_, since it was
      sent under `?theme=`;
+   - so do your presses of _Remind me_ (open the X-ray's "By when" note) and _Choose …_
+     in Pricing, in the _Planned price and Remind me_ table;
    - `/admin/results` asks for the password.
    - the link preview: paste the URL into LinkedIn's Post Inspector or a draft post on X.
      It should show the 1200 x 630 picture from `src/app/opengraph-image.tsx`, built
@@ -152,6 +158,9 @@ Tags are lower-cased, and spaces become underscores. A tag with characters outsi
 - visits, responses and conversion per palette and per channel, with 95 % intervals;
 - where each response was sent from: the survey card in the hero or the survey section
   near the bottom (rows sent before 2026-12-24 show as not recorded);
+- the planned-price test: for each price, the visitors shown it, the clicks on _Choose_
+  and the click rate with a 95 % interval; and the clicks on _Remind me_ against every
+  counted visit;
 - the redacted one-sentence answers;
 - the "Talk to us" messages, newest first, each with its sender type.
 
@@ -178,4 +187,8 @@ but never shown.
   memory, for 10 minutes. The key is random and never leaves that memory.
 - Vercel, as the host, sees IP addresses in order to deliver the page, and the footer says
   so.
-- The only cookie is `nw_palette`, which holds the palette name for 90 days.
+- Two cookies: `nw_palette` holds the palette name and `nw_offer` the planned price
+  shown, each for 90 days.
+- A press of _Remind me_ or _Choose_ adds one to that button's count for the day, and
+  nothing else. An early-access email given under either is stored on its own, like the
+  survey's.

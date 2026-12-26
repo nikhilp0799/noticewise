@@ -2,9 +2,22 @@ import { describe, expect, it } from "vitest";
 
 import { DOCUMENTS, NOTHING_WRONG } from "@/content/questions";
 import { checkAdmin, safeEqual } from "@/lib/admin-auth";
-import { isOverride, randomPalette, resolvePalette } from "@/lib/assign";
+import {
+  isOverride,
+  isReviewUrl,
+  randomOffer,
+  randomPalette,
+  resolveOffer,
+  resolvePalette,
+} from "@/lib/assign";
 import { isBot } from "@/lib/bots";
-import { contactSchema, fieldErrors, surveySchema } from "@/lib/forms";
+import {
+  clickSchema,
+  contactSchema,
+  earlyAccessSchema,
+  fieldErrors,
+  surveySchema,
+} from "@/lib/forms";
 import { statements } from "@/lib/migrate";
 import { RateLimiter, senderKey } from "@/lib/rate-limit";
 import { REMOVED, redact } from "@/lib/redact";
@@ -57,6 +70,41 @@ describe("palette assignment", () => {
     expect(isOverride("?theme=slate_teal", "slate_teal")).toBe(true);
     expect(isOverride("?theme=slate_teal", "harbor_sage")).toBe(false);
     expect(isOverride("", "harbor_sage")).toBe(false);
+  });
+
+  it("assigns a planned price the same way, and ?offer= reviews it", () => {
+    expect(resolveOffer(undefined, null, () => 0.7)).toEqual({
+      offer: "pack_3",
+      override: false,
+      assigned: true,
+    });
+    expect(resolveOffer("case_pass", null)).toMatchObject({ offer: "case_pass", assigned: false });
+    expect(resolveOffer("case_pass", "pack_3")).toEqual({
+      offer: "pack_3",
+      override: true,
+      assigned: false,
+    });
+    expect(resolveOffer("bogus", "nope", () => 0).assigned).toBe(true);
+    // Reviewing the other test assigns nothing.
+    expect(resolveOffer(undefined, null, () => 0.7, true)).toEqual({
+      offer: "case_pass",
+      override: true,
+      assigned: false,
+    });
+    expect(resolvePalette(undefined, null, () => 0.9, true)).toEqual({
+      palette: "periwinkle_sand",
+      override: true,
+      assigned: false,
+    });
+    expect(isReviewUrl(new URLSearchParams("offer=pack_3"))).toBe(true);
+    expect(isReviewUrl(new URLSearchParams("theme=slate_teal"))).toBe(true);
+    expect(isReviewUrl(new URLSearchParams("offer=free&theme=neon"))).toBe(false);
+    expect(isOverride("?offer=pack_3", "harbor_sage", "pack_3")).toBe(true);
+    expect(isOverride("?offer=pack_3", "harbor_sage", "case_pass")).toBe(false);
+    expect(isOverride("?offer=pack_3", "harbor_sage")).toBe(false);
+    const seen = { case_pass: 0, pack_3: 0 };
+    for (let i = 0; i < 2000; i++) seen[randomOffer()] += 1;
+    expect(Math.abs(seen.case_pass - 1000)).toBeLessThan(120);
   });
 
   it("spreads palettes evenly over many visitors", () => {
@@ -184,6 +232,28 @@ describe("contact validation", () => {
     const r = contactSchema.safeParse(null);
     expect(r.success).toBe(false);
     if (!r.success) expect(Object.keys(fieldErrors(r.error))).toEqual(["form"]);
+  });
+});
+
+describe("early access and click validation", () => {
+  it("needs a real email, and keeps the spam fields", () => {
+    const ok = earlyAccessSchema.parse({ email: " dana@example.org ", elapsedMs: 4000 });
+    expect(ok).toEqual({ email: "dana@example.org", website: "", elapsedMs: 4000 });
+    const empty = earlyAccessSchema.safeParse({ email: "", elapsedMs: 4000 });
+    expect(empty.success || fieldErrors(empty.error).email).toBe("Please give your email.");
+  });
+
+  it("knows only the counted buttons", () => {
+    expect(clickSchema.parse({ target: "offer_case_pass", review: false })).toEqual({
+      target: "offer_case_pass",
+      review: false,
+    });
+    expect(clickSchema.safeParse({ target: "offer_free", review: false }).success).toBe(false);
+    expect(clickSchema.safeParse({ target: "reminder", review: "yes" }).success).toBe(false);
+  });
+
+  it("accepts the per-case price in the survey", () => {
+    expect(surveySchema.parse({ ...validSurvey, q4: "per_case" }).q4).toBe("per_case");
   });
 });
 

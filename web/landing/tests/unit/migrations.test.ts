@@ -94,15 +94,18 @@ describe("a database one migration behind the code (the 2026-12-24 outage)", () 
     await expect(store.results()).rejects.toThrow(/placement/);
 
     // The gate names what is missing; applying it fixes both, keeping every row.
-    expect(await pendingMigrations(store.sql)).toEqual(["002_survey_placement.sql"]);
+    expect(await pendingMigrations(store.sql)).toEqual([
+      "002_survey_placement.sql",
+      "003_offer_test.sql",
+    ]);
     const gate = await migrationGate({ DATABASE_URL: "x" }, () => store.sql);
     expect(gate.code).toBe(1);
-    expect(gate.message).toContain("002_survey_placement.sql");
+    expect(gate.message).toContain("002_survey_placement.sql, 003_offer_test.sql");
     expect(gate.message).toContain(
       "DATABASE_URL_UNPOOLED='<Neon direct connection string>' npm run db:migrate",
     );
 
-    expect(await migrate(store.sql)).toEqual(["002_survey_placement.sql"]);
+    expect(await migrate(store.sql)).toEqual(["002_survey_placement.sql", "003_offer_test.sql"]);
     expect((await postSurvey(post("/api/survey", survey))).status).toBe(200);
     expect((await store.results()).placements).toEqual({ hero: 1 });
     expect(await store.contacts()).toHaveLength(1);
